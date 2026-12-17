@@ -112,9 +112,13 @@ the simulation assumes, which is what [TESTING.md](TESTING.md) is for.
 
 ## Publish a test build
 
-1. Set the version in `Retinue/Retinue.toc` and add it to `CHANGELOG.md`.
-2. Commit and push, then tag: `git tag v0.1.0 && git push origin v0.1.0`
-3. The workflow tests it, builds the zip and publishes a pre-release. The tag must match the version.
+1. Raise the version in `Retinue/Retinue.toc` and add a section for it to `CHANGELOG.md`.
+2. Push to `main`. If the tests pass, the release waits for approval.
+3. On the Actions tab, open the waiting run, choose **Review deployments** and approve it. GitHub creates
+   the tag and publishes a pre-release.
+
+Approval needs an environment named `release` with a required reviewer, under **Settings → Environments**.
+If that's missing, nothing is published.
 
 Each release includes a `release.json`, so addon managers that read it, such as
 [Satchel](https://github.com/abailey76/satchel), can tell it's for Retail. Satchel
