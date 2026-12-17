@@ -350,6 +350,24 @@ end)
 ---------------------------------------------------------------------------------------------
 -- Currencies and reputations
 
+-- Only currencies you can move between your characters. The rest, and those the whole account
+-- already shares, don't depend on who is holding them in a way you can act on.
+local function isTransferable(id)
+	return C_CurrencyInfo.IsAccountTransferableCurrency(id) and not C_CurrencyInfo.IsAccountWideCurrency(id)
+end
+
+-- Removes what earlier versions and imports recorded.
+local function dropOtherCurrencies(db)
+	for id in pairs(db.currencies) do
+		if not isTransferable(id) then
+			db.currencies[id] = nil
+			for _, char in pairs(db.chars) do
+				if char.currencies then char.currencies[id] = nil end
+			end
+		end
+	end
+end
+
 ns.Collector("currencies", { "CURRENCY_DISPLAY_UPDATE" }, { login = true }, function(me, db)
 	local found, collapsed, group, order = {}, false, nil, nil
 	for i = 1, C_CurrencyInfo.GetCurrencyListSize() do
@@ -357,12 +375,14 @@ ns.Collector("currencies", { "CURRENCY_DISPLAY_UPDATE" }, { login = true }, func
 		if info and info.isHeader then
 			collapsed = collapsed or not info.isHeaderExpanded
 			if (info.currencyListDepth or 0) == 0 then group, order = info.name, i end
-		elseif info and info.currencyID then
+		elseif info and info.currencyID and isTransferable(info.currencyID) then
 			found[info.currencyID] = info.quantity
-			db.currencies[info.currencyID] = { name = info.name, icon = info.iconFileID, wide = info.isAccountWide or nil, group = group, order = order }
+			db.currencies[info.currencyID] = { name = info.name, icon = info.iconFileID, group = group, order = order }
 		end
 	end
 	me.currencies = keepHidden(me.currencies, found, collapsed)
+	-- Finding none at all may mean the game hasn't loaded them yet, so don't clear anything.
+	if next(found) then dropOtherCurrencies(db) end
 
 	-- Concentration refills on its own, so keep what's needed to work it out later.
 	for _, conc in pairs(me.concentration or {}) do

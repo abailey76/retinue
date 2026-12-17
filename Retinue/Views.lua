@@ -314,22 +314,21 @@ view({
 				local n = c.currencies and c.currencies[id] or 0
 				if n > 0 then
 					list[#list + 1] = { owner = c, count = n }
-					-- Account-wide currencies show the same balance everywhere. Characters come most
-					-- recently played first, so the first one seen has the current figure.
-					total = info.wide and (total > 0 and total or n) or total + n
+					total = total + n
 				end
 			end
 			if total > 0 then
 				table.sort(list, function(a, b) return a.count > b.count end)
 				rows[#rows + 1] = {
-					info.name, { BreakUpLargeNumbers(total), total }, info.wide and muted("Whole account") or holders(list),
+					info.name, { BreakUpLargeNumbers(total), total }, holders(list),
 					icon = info.icon, section = sectionOf(info), key = id,
-					children = not info.wide and ownerRows(list, function(e) return BreakUpLargeNumbers(e.count) end) or nil,
+					children = ownerRows(list, function(e) return BreakUpLargeNumbers(e.count) end),
 				}
 			end
 		end
 		return rows
 	end,
+	footer = function() return "Only currencies you can transfer between your characters" end,
 })
 
 local function standing(rep)
@@ -509,6 +508,7 @@ view({
 			{ "Tooltips", {
 				{ "Item counts", onOff("tooltipCounts"), muted("Shows who has an item, and where"), click = toggle("tooltipCounts") },
 				{ "Recipe details", onOff("tooltipRecipes"), muted("Shows who knows a recipe or can craft an item"), click = toggle("tooltipRecipes") },
+				{ "Players and creatures", onOff("unitTooltips"), muted("Class colors, item level, target, rating, mount"), click = toggle("unitTooltips") },
 				{ "Position", POSITION[o.tooltipPosition], muted("Puts tooltips at the mouse, for the world or everything"), click = cycle("tooltipPosition", { "game", "world", "all" }) },
 			} },
 			{ "Merchants and mail", {

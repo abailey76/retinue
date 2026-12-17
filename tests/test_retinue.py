@@ -270,6 +270,115 @@ def test_waypoints_are_kept_per_character(client):
     assert d.problems() == e.problems() == ({}, {})
 
 
+BORIN = """world.units.mouseover = { guid = 'Player-1-0002', name = 'Borin', class = 'WARRIOR', className = 'Warrior', level = 90, guild = 'Night Watch', rank = 'Officer',
+    health = 150, ilvl = 301.6, score = 2150, mount = 20, speed = 14, afk = true, grouped = true, map = 2 }"""
+BORIN_LINES = "{ { 'Sir Borin', 2 }, { 'Night Watch' }, { 'Level 90 Dwarf', 47 }, { 'Fury Warrior' } }"
+
+
+def point(c, unit="mouseover", lines=BORIN_LINES):
+    c.do(f"W.PointAt('{unit}', {lines})")
+    return tip(c)
+
+
+def tip(c):
+    strip = c.lua.eval("function(s) return (s:gsub('|c%x%x%x%x%x%x%x%x', ''):gsub('|r', '')) end")
+    return [strip(line[1]) for line in c.env.GameTooltip.lines.values()]
+
+
+def watch(c, seconds=1):
+    """Keeps pointing at the same unit for a while."""
+    c.w.Advance(seconds)
+    c.do("W.env.GameTooltip.scripts.OnUpdate(W.env.GameTooltip, 1)")
+    return tip(c)
+
+
+def test_player_tooltip(client):
+    client.do(BORIN + " world.have[20] = 'mount' W.calls = {}")
+    lines = point(client)
+    assert lines == ["Sir Borin <Away>", "<Night Watch> Officer", "Level 90 Dwarf", "Fury Warrior", "Note: Main tank", "Mythic+ rating: 2150",
+                     "Location: Nagrand", "Mount: Mount (you have it)", "Speed: 200%"]
+    warrior = [0.78, 0.61, 0.43]
+    ink = client.eval("function(x) return x.ink end")
+    assert list(ink(client.env.GameTooltipTextLeft1).values()) == list(ink(client.env.GameTooltipTextLeft4).values()) == warrior
+    assert list(client.env.GameTooltip.NineSlice.ink.values()) == list(client.env.GameTooltipStatusBar.bar.values()) == warrior
+    # The item level comes from the server a moment later.
+    watch(client)
+    assert list(client.w.calls.values()) == ["inspect mouseover"]
+    client.w.Fire("INSPECT_READY", "Player-1-0002")
+    assert tip(client)[-1] == "Item level: 302"
+    assert "150 / 200  (75%)" in [w.text for w in client.env.GameTooltipStatusBar.children.values()]
+    # It's remembered, so pointing again shows it at once without asking again.
+    assert "Item level: 302" in point(client)
+    watch(client, 5)
+    assert len(client.w.calls) == 1
+    # The next tooltip starts with the game's own colours.
+    client.do("W.env.GameTooltip.scripts.OnTooltipCleared(W.env.GameTooltip)")
+    assert list(client.env.GameTooltip.NineSlice.ink.values()) == [0.9, 0.9, 0.9]
+
+
+def test_tooltip_follows_the_target(client):
+    client.do("""world.units.mouseover = { guid = 'Creature-1', name = 'Ogre', level = 92, enemy = true, health = 10 }
+        world.group = 3 world.units.party1 = { guid = 'P1', name = 'Cara', class = 'MAGE' } world.units.party1target = { guid = 'Creature-1', name = 'Ogre' }
+        world.units.party2 = { guid = 'P2', name = 'Dorn', class = 'MAGE' }""")
+    assert point(client, lines="{ { 'Ogre', 2 }, { 'Level 92 Elite', 47 } }") == ["Ogre", "Level 92 Elite", "Targeted by: Cara"]
+    assert "|cffffff0092|r" in client.eval("W.env.GameTooltip.lines[2][1]")   # coloured by difficulty
+    client.do("world.units.mouseovertarget = { guid = world.guid, name = 'Aldra', class = 'MAGE' }")
+    assert watch(client)[-1] == "Target: <You>"
+    client.do("world.units.mouseovertarget = { guid = 'P2', name = 'Dorn', class = 'MAGE' }")
+    assert watch(client)[-1] == "Target: Dorn"
+    client.do("world.units.mouseovertarget = nil world.units.party1target = nil")
+    assert watch(client)[2:] == ["Targeted by: none", "Target: none"]
+
+
+def test_hidden_units_keep_the_games_tooltip(client):
+    """In some fights names are secret. Reading one is an error, which the simulation copies."""
+    client.do(BORIN + """ world.secret = newproxy(true)
+        local u = world.units.mouseover
+        u.hidden, u.name, u.class, u.className, u.guid = true, world.secret, world.secret, world.secret, world.secret""".replace("newproxy(true)", "{}"))
+    assert point(client) == ["Sir Borin", "Night Watch", "Level 90 Dwarf", "Fury Warrior"]
+    assert len(watch(client)) == 4
+    # Someone else whose target is hidden
+    client.do(BORIN + " world.units.mouseovertarget = { guid = world.secret, name = world.secret, hidden = true }")
+    assert "Target: hidden by the game" in point(client)
+
+
+def test_inspecting_is_polite(client):
+    client.do(BORIN + " W.calls = {} world.combat = true")
+    point(client)
+    watch(client, 3)
+    client.do("world.combat = false W.env.InspectFrame = { IsShown = function() return true end }")
+    point(client)
+    watch(client, 3)
+    client.do("W.env.InspectFrame = nil")
+    point(client)
+    client.do("W.env.GameTooltip.scripts.OnTooltipCleared(W.env.GameTooltip)")   # only passing over
+    client.w.Advance(3)
+    assert len(client.w.calls) == 0
+
+
+def test_unit_tooltips_can_be_off_and_yield_to_tiptac(client):
+    client.do(BORIN + " ns.options.unitTooltips = false")
+    assert point(client) == ["Sir Borin", "Night Watch", "Level 90 Dwarf", "Fury Warrior"]
+    client.do("ns.options.unitTooltips = true world.tiptac = true")
+    assert len(point(client)) == 4
+
+
+def test_item_level_is_not_shown_twice(client):
+    """TipTacTalents works without TipTac, and has its own item level line."""
+    client.do(BORIN + " W.calls = {} world.tiptalents = true")
+    lines = point(client)
+    assert "Mythic+ rating: 2150" in lines and not any("Item level" in line for line in lines)
+    watch(client, 3)
+    assert len(client.w.calls) == 0
+
+
+def test_restricted_health_is_left_out(client):
+    client.do(BORIN + " world.units.mouseover.health = nil")
+    point(client)
+    watch(client)
+    assert all(not w.text for w in client.env.GameTooltipStatusBar.children.values())
+
+
 def test_tomtom_keeps_its_command():
     c = Client()
     c.world.tomtom = True
@@ -395,6 +504,23 @@ def test_collapsed_headings_do_not_lose_data(client):
     client.w.Fire("CURRENCY_DISPLAY_UPDATE")
     client.w.Advance(1)
     assert me.currencies[3316] is None
+
+
+def test_only_transferable_currencies_are_kept(client):
+    scan = "W.Fire('CURRENCY_DISPLAY_UPDATE') W.Advance(1)"
+    # Shared by the whole account, so never recorded.
+    assert client.ns.db.currencies[9] is None and client.ns.me.currencies[9] is None
+    # Left over from an earlier version, on this character and another.
+    client.do("""db.currencies[50] = { name = 'Old Token' } ns.me.currencies[50] = 4
+        db.chars.other = { name = 'Borin', level = 80, currencies = { [50] = 7, [3316] = 20 } } world.fixed[50] = true""")
+    # An empty list may only mean the game hasn't loaded it.
+    client.do("saved = world.currencies world.currencies = {} " + scan)
+    assert client.ns.db.currencies[50] is not None
+    client.do("world.currencies = saved " + scan)
+    other = client.ns.db.chars.other.currencies
+    assert client.ns.db.currencies[50] is None and client.ns.me.currencies[50] is None and other[50] is None
+    assert other[3316] == 20
+    assert [r[:2] for r in client.rows("currencies")] == [["Voidlight Marl", "770"]]
 
 
 def test_reputations(client):

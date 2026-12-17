@@ -40,7 +40,7 @@ local CHARACTER = {
 local LOOKUPS = {
 	items = { [ANY] = { name = S, quality = N, link = S } },
 	recipes = { [ANY] = { name = S, prof = S, item = N } },
-	currencies = { [ANY] = { name = S, icon = N, wide = B, group = S, order = N } },
+	currencies = { [ANY] = { name = S, icon = N, group = S, order = N } },
 	factions = { [ANY] = { name = S, wide = B, group = S, order = N } },
 }
 

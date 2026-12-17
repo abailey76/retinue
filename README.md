@@ -2,7 +2,7 @@
 
 Retinue remembers what each of your characters has and is doing, so you can look it up without
 logging in to them. It does the job Altoholic does, and adds a few everyday conveniences so you need
-fewer addons overall. It's one small addon: nine Lua files, no libraries, no network use. It's for
+fewer addons overall. It's one small addon: ten Lua files, no libraries, no network use. It's for
 Retail only.
 
 **This is an early test build.** It loads and records characters in the game, but most features have only
@@ -28,7 +28,8 @@ for how to install it and what to check.
 - **Professions.** Each profession opens to the characters who have it, with skill, recipes known and
   concentration, then to their skill in each expansion. Also lists every recipe someone knows, and
   every recipe someone is missing.
-- **Currencies and reputations.** Totals, the best standing, and who has it. Includes renown,
+- **Currencies.** The ones you can transfer between your characters, with totals and who has them.
+- **Reputations.** The best standing, and who has it. Includes renown,
   friendships and paragon rewards.
 - **Weekly.** Great Vault progress, keystone and rating. After the weekly reset, it shows who
   has a reward waiting.
@@ -43,7 +44,7 @@ for how to install it and what to check.
 
 ### Helpers
 
-New in 0.2. Each has its own switch under **Options**, and you can use any of them without the others.
+Each has its own switch under **Options**, and you can use any of them without the others.
 
 | Helper | What it does | At first |
 |---|---|---|
@@ -52,9 +53,28 @@ New in 0.2. Each has its own switch under **Options**, and you can use any of th
 | **Tint known items** | Colors recipes, mounts, pets and toys you already have green, at merchants and in auction house search results | On |
 | **Mail to my characters** | Adds a menu of your characters beside the To box. It fills in the name; you still send the mail | On |
 | **Tooltip position** | Shows tooltips at the mouse, for things in the world or for everything | Game's choice |
+| **Player and creature tooltips** | Class colors and extra details. See [below](#player-and-creature-tooltips) | On |
 | **Waypoints** | `/way` adds a place to go, and an arrow shows the direction and distance | On |
 
 Hold **Shift** while opening a merchant to skip selling and repairing that time.
+
+### Player and creature tooltips
+
+Retinue recolors the game's own tooltip and adds to it:
+
+- **Class colors** on a player's name, class, health bar and border, and on names in the lines below.
+- **For players:** guild and rank, your guild's notes, average item level, Mythic+ rating, mount and whether
+  you have it, away or offline, and where group members are if they're in another zone.
+- **For everyone:** health in numbers, their target, who in your group is targeting them, and speed. These
+  update while you watch.
+- **For enemies:** the level is colored by difficulty.
+
+Item level has to come from the server, so it appears a moment later, and only for players close enough to
+inspect. In some fights the game hides who units are. You then get the game's normal tooltip, plus health.
+
+TipTac comes as four addons: TipTac, TipTacItemRef, TipTacOptions and TipTacTalents. Turn off all four, because
+some run without the others. If TipTac is on, Retinue leaves these tooltips to it, and if TipTacTalents is on,
+Retinue leaves out the item level.
 
 ### Waypoints
 
@@ -83,7 +103,7 @@ repair or move the tooltip.
 |---|---|---|
 | **Altoholic** | Characters, items, professions and the rest of the list above | See [Known limitations](#known-limitations) |
 | **Leatrix Plus** | Selling junk and repairing | Everything else it does |
-| **TipTac** | Tooltips at the mouse | Its look, colors and extra lines |
+| **TipTac** | Class colors, nearly all of its default information, and tooltips at the mouse | Buff and debuff icons, raid marker and role icons, its extra details on items and links, fonts and other styling |
 | **Postal** | Picking your own characters as recipients. The game's own **Open All Mail** button does the rest | Its other mail tools |
 | **AlreadyKnown** | Tinting known items | Choosing the color |
 | **TomTom** | `/way`, pasted lists, the arrow and one map pin | Icons for every waypoint at once, arrival time, the coordinates display, and other addons that send waypoints straight to TomTom |
@@ -134,7 +154,7 @@ The helpers stand apart. They act on the game, and never write to the records. W
 game events → Collect.lua → RetinueDB → Query.lua → Views.lua → Window.lua
                                                   → Tooltip.lua
 
-game windows, map → Helpers.lua, Waypoints.lua
+game windows, map, units → Helpers.lua, Waypoints.lua, Units.lua
 ```
 
 | File | Job |
@@ -148,6 +168,7 @@ game windows, map → Helpers.lua, Waypoints.lua
 | `Tooltip.lua` | Adds lines to item tooltips |
 | `Helpers.lua` | Merchants, mail recipients, known items and tooltip position |
 | `Waypoints.lua` | `/way`, the list of waypoints and the arrow |
+| `Units.lua` | Player and creature tooltips |
 
 - **To track something new**, add a collector to `Collect.lua`, its fields to the schema in
   `Share.lua`, and a page to `Views.lua`. Search, sorting, filters and export then work on it.

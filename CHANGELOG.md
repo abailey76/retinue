@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.1 (test build)
+
+- **Player and creature tooltips**: class colors, guild and rank, item level, Mythic+ rating, mount, target,
+  who's targeting them, speed and health in numbers. Switch them off under Options. They step aside if TipTac
+  is on.
+- **Currencies** now covers only the ones you can transfer between your characters. Others, and those your
+  whole account already shares, are no longer recorded, and existing records of them are removed the next
+  time you log in.
+
 ## 0.2.0 (test build)
 
 The first step towards replacing several small addons with one. Selling junk, repairing and waypoints have

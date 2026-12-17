@@ -91,16 +91,33 @@ function Widget:SetHyperlink(link) self.lines = {} self.item = link W.ItemToolti
 function Widget:SetDataProvider(data) self.data = data end
 Widget.ScrollToBegin = function() end
 
-local postCalls = {}
+local postCalls = { [0] = {}, [2] = {} }   -- by type: items and units
 function W.ItemTooltip(tip, id)
-	for _, fn in ipairs(postCalls) do fn(tip, { id = id }) end
+	for _, fn in ipairs(postCalls[0]) do fn(tip, { id = id }) end
 end
+
+-- Points at a unit. Each line is { text, type }, as the game would write it.
+function W.PointAt(unit, lines)
+	local tip, data = W.env.GameTooltip, { guid = world.units[unit].guid, lines = {} }
+	tip.scripts.OnTooltipCleared = tip.scripts.OnTooltipCleared or function() end
+	tip.scripts.OnTooltipCleared(tip)
+	tip.lines = {}
+	for i, line in ipairs(lines) do
+		tip:AddLine(line[1])
+		data.lines[i] = { type = line[2] or 0, leftText = line[1], unitToken = line[2] == 2 and unit or nil }
+	end
+	for _, fn in ipairs(postCalls[2]) do fn(tip, data) end
+end
+function Widget:NumLines() return #self.lines end
+function Widget:SetFormattedText(...) self.text = string.format(...) end
+function Widget:SetTextColor(r, g, b) self.ink = { r, g, b } end
+function Widget:SetStatusBarColor(r, g, b) self.bar = { r, g, b } end
 
 ---------------------------------------------------------------------------------------------
 -- The game, as this simulated character sees it
 
 local Enum = { UIMapType = { Zone = 3 }, PlayerInteractionType = { Banker = 8, GuildBanker = 10, MailInfo = 17, Auctioneer = 21, CharacterBanker = 67, AccountBanker = 68 },
-	BankType = { Character = 0, Guild = 1, Account = 2 }, ItemClass = { Recipe = 9 }, TooltipDataType = { Item = 0 },
+	BankType = { Character = 0, Guild = 1, Account = 2 }, ItemClass = { Recipe = 9 }, TooltipDataType = { Item = 0, Unit = 2 }, TooltipDataLineType = { UnitName = 2, UnitLevel = 47 },
 	AuctionStatus = { Active = 0, Sold = 1 }, WeeklyRewardChestThresholdType = { Activities = 1, RankedPvP = 2, Raid = 3, World = 6 } }
 Enum.BagIndex = {}
 for i = 1, 9 do Enum.BagIndex["CharacterBankTab_" .. i], Enum.BagIndex["AccountBankTab_" .. i] = 5 + i, 14 + i end
@@ -117,7 +134,7 @@ end
 
 local api = {
 	Enum = Enum,
-	RAID_CLASS_COLORS = { MAGE = { colorStr = "ff3fc7eb" }, WARRIOR = { colorStr = "ffc69b6d" }, DRUID = { colorStr = "ffff7c0a" }, PRIEST = { colorStr = "ffffffff" }, HUNTER = { colorStr = "ffaad372" }, ROGUE = { colorStr = "fffff468" } },
+	RAID_CLASS_COLORS = { MAGE = { colorStr = "ff3fc7eb", r = 0.25, g = 0.78, b = 0.92 }, WARRIOR = { colorStr = "ffc69b6d", r = 0.78, g = 0.61, b = 0.43 }, DRUID = { colorStr = "ffff7c0a" }, PRIEST = { colorStr = "ffffffff" }, HUNTER = { colorStr = "ffaad372" }, ROGUE = { colorStr = "fffff468" } },
 	ITEM_QUALITY_COLORS = { [0] = { hex = "|cff9d9d9d" }, { hex = "|cffffffff" }, { hex = "|cff1eff00" }, { hex = "|cff0070dd" }, { hex = "|cffa335ee" } },
 	ATTACHMENTS_MAX_RECEIVE = 16, ATTACHMENTS_MAX_SEND = 12, NUM_TOTAL_EQUIPPED_BAG_SLOTS = 5,
 	SlashCmdList = {}, UISpecialFrames = {}, ScrollBoxConstants = { RetainScrollPosition = true },
@@ -137,7 +154,7 @@ local api = {
 		local function add(_, text, a, b) W.menu[#W.menu + 1] = { text = text, run = b or a } end
 		build(nil, { CreateTitle = add, CreateButton = add, CreateRadio = add })
 	end,
-	["TooltipDataProcessor.AddTooltipPostCall"] = function(_, fn) postCalls[#postCalls + 1] = fn end,
+	["TooltipDataProcessor.AddTooltipPostCall"] = function(kind, fn) table.insert(postCalls[kind], fn) end,
 	print = function(text) W.chat[#W.chat + 1] = text end,
 	hooksecurefunc = function(owner, name, fn)
 		if not fn then owner, name, fn = W.env, owner, name end
@@ -160,11 +177,11 @@ local api = {
 	HandleModifiedItemClick = function(link) W.linked = link end, IsModifiedClick = function() return true end,
 	GetCursorPosition = function() return 100, 0 end,
 
-	UnitGUID = function() return world.guid end, UnitName = function() return world.name end, GetRealmName = function() return world.realm end,
-	UnitRace = function() return "Human", "Human", 1 end, UnitClass = function() return "x", world.class, 8 end, UnitFactionGroup = function() return "Alliance" end,
-	UnitLevel = function() return world.level end, GetMaxLevelForPlayerExpansion = function() return 90 end, IsXPUserDisabled = function() return false end,
+	UnitGUID = function() return world.guid end, UnitName = function(u) if u ~= "player" then return world.units[u].name end return world.name end, GetRealmName = function() return world.realm end,
+	UnitRace = function() return "Human", "Human", 1 end, UnitClass = function(u) if u ~= "player" then u = world.units[u] return u.className, u.class end return "x", world.class, 8 end, UnitFactionGroup = function() return "Alliance" end,
+	UnitLevel = function(u) if u ~= "player" then return world.units[u].level end return world.level end, GetMaxLevelForPlayerExpansion = function() return 90 end, IsXPUserDisabled = function() return false end,
 	UnitXP = function() return world.xp end, UnitXPMax = function() return 1000 end, GetXPExhaustion = function() return world.rested end,
-	IsResting = function() return world.resting end, GetMoney = function() return world.money end, GetGuildInfo = function() return "Night Watch", "Member", 3, nil end,
+	IsResting = function() return world.resting end, GetMoney = function() return world.money end, GetGuildInfo = function(u) if u ~= "player" then u = world.units[u] return u.guild, u.rank end return "Night Watch", "Member", 3, nil end,
 	GetRealZoneText = function() return "Stormwind City" end, GetBindLocation = function() return "Goldshire" end,
 	GetAverageItemLevel = function() return 260, 258.4 end, RequestTimePlayed = function() W.Fire("TIME_PLAYED_MSG", 360000, 100) end,
 	["C_SpecializationInfo.GetSpecialization"] = function() return 2 end,
@@ -243,10 +260,35 @@ local api = {
 	["C_PetJournal.GetNumCollectedInfo"] = function(species) return world.have["pet" .. species] and 1 or 0, 3 end,
 	["C_TooltipInfo.GetItemByID"] = function(id) return { lines = { { leftText = "Name" }, { leftText = world.have[id] == "spell" and "Already known" or world.secret } } } end,
 
+	-- Other units
+	UnitExists = function(u) return u == "player" or world.units[u] ~= nil end, UnitIsPlayer = function(u) return world.units[u].class ~= nil end,
+	["C_Secrets.ShouldUnitIdentityBeSecret"] = function(u) return world.units[u] and world.units[u].hidden or false end,
+	["C_Secrets.ShouldUnitComparisonBeSecret"] = function(a, b) return (world.units[a] or {}).hidden or (world.units[b] or {}).hidden or false end,
+	["C_Secrets.ShouldUnitStatsBeSecret"] = function(u) return world.units[u].hidden or false end, ["C_Secrets.ShouldAurasBeSecret"] = function() return world.hideAuras or false end,
+	UnitIsUnit = function(a, b)
+		local function id(u) return u == "player" and world.guid or world.units[u].guid end
+		return id(a) == id(b)
+	end,
+	UNKNOWN = "Unknown", GameTooltip_UnitColor = function() return 1, 0, 0 end, UnitCanAttack = function(_, u) return world.units[u].enemy or false end,
+	GetCreatureDifficultyColor = function() return { r = 1, g = 1, b = 0 } end, UnitIsInMyGuild = function(u) return world.units[u].guild == "Night Watch" end,
+	UnitIsConnected = function(u) return not world.units[u].offline end, UnitIsAFK = function(u) return world.units[u].afk or false end, UnitIsDND = function() return false end,
+	GetNumGroupMembers = function() return world.group or 0 end, IsInRaid = function() return world.raid or false end,
+	UnitInParty = function(u) return world.units[u].grouped or false end, UnitInRaid = function() return nil end,
+	GetUnitSpeed = function(u) return world.units[u].speed or 0 end,
+	["C_UnitAuras.GetAuraDataByIndex"] = function(u, i) return i == 1 and world.units[u].mount and { spellId = world.units[u].mount } or nil end,
+	["C_MountJournal.GetMountFromSpell"] = function(id) return id end, ["C_MountJournal.GetMountInfoExtraByID"] = function() return 1, "", "Vendor: Somebody" end,
+	["C_PlayerInfo.GetPlayerMythicPlusRatingSummary"] = function(u) return world.units[u].score and { currentSeasonScore = world.units[u].score } end,
+	["C_ChallengeMode.GetDungeonScoreRarityColor"] = function() return { r = 1, g = 0.5, b = 0 } end,
+	GetNumGuildMembers = function() return 1 end, GetGuildRosterInfo = function() return "Borin-X", "Member", 3, 90, "", "", "Main tank", "", true, 0, "WARRIOR", 0, 0, false, false, 0, "Player-1-0002" end,
+	CanInspect = function() return true end, NotifyInspect = function(u) W.calls[#W.calls + 1] = "inspect " .. u end,
+	["C_PaperDollInfo.GetInspectItemLevel"] = function(u) return world.units[u].ilvl end,
+	AbbreviateLargeNumbers = function(n) return tostring(n) end, UnitHealth = function(u) return world.units[u].health or error("restricted") end,
+	UnitHealthMax = function() return 200 end, UnitHealthPercent = function(u) return world.units[u].health / 2 end, CurveConstants = { ScaleTo100 = {} },
+
 	-- The map: zones are 1000 yards square. Zone 1's corner is 5000, 5000 and zone 2 is south of it.
 	CreateVector2D = function(x, y) return { x = x, y = y } end,
 	["UiMapPoint.CreateFromCoordinates"] = function(map, x, y) return { uiMapID = map, position = { x = x, y = y } } end,
-	["C_Map.GetBestMapForUnit"] = function() return world.map end,
+	["C_Map.GetBestMapForUnit"] = function(u) return u ~= "player" and world.units[u].map or world.map end,
 	["C_Map.GetMapInfo"] = function(id) for _, m in ipairs(world.maps) do if m.mapID == id then return m end end end,
 	["C_Map.GetMapChildrenInfo"] = function() return world.maps end,
 	["C_Map.GetWorldPosFromMapPos"] = function(id, p)
@@ -261,7 +303,7 @@ local api = {
 	["C_Map.GetUserWaypoint"] = function() return world.pin end,
 	["C_SuperTrack.IsSuperTrackingAnything"] = function() return world.tracking or false end,
 	["C_SuperTrack.SetSuperTrackedUserWaypoint"] = function() world.tracking = "pin" end,
-	["C_AddOns.IsAddOnLoaded"] = function(name) return name == "TomTom" and world.tomtom or false end,
+	["C_AddOns.IsAddOnLoaded"] = function(name) return (name == "TomTom" and world.tomtom) or (name == "TipTac" and world.tiptac) or (name == "TipTacTalents" and world.tiptalents) or false end,
 
 	-- Tooltip position
 	GameTooltip_SetDefaultAnchor = function(tip, parent) tip:SetOwner(parent, "ANCHOR_NONE") end,
@@ -281,6 +323,8 @@ local api = {
 		local c = world.currencies[i]
 		return { name = c.name, isHeader = c.header or false, isHeaderExpanded = not c.collapsed, currencyID = c.id, quantity = c.n, iconFileID = 1, isAccountWide = c.wide }
 	end,
+	["C_CurrencyInfo.IsAccountTransferableCurrency"] = function(id) return not world.fixed[id] end,
+	["C_CurrencyInfo.IsAccountWideCurrency"] = function(id) for _, c in ipairs(world.currencies) do if c.id == id then return c.wide or false end end return false end,
 	["C_CurrencyInfo.GetCurrencyInfo"] = function() return { quantity = 400, maxQuantity = 1000, rechargingCycleDurationMS = 360000, rechargingAmountPerCycle = 1 } end,
 
 	-- Reputations
@@ -337,7 +381,7 @@ env.math = setmetatable({ atan2 = math.atan2 }, { __index = math })
 env._G = env
 
 -- Globals that are fine to find missing, because the addon tests for them.
-local OPTIONAL = { RetinueDB = true, LibStub = true }
+local OPTIONAL = { RetinueDB = true, InspectFrame = true, LibStub = true }
 for i = 1, 20 do OPTIONAL["ChatFrame" .. i] = true end
 
 for name, value in pairs(api) do
@@ -359,6 +403,14 @@ env.UIParent, env.Minimap = newWidget("Frame"), newWidget("Frame")
 env.UIParent.width, env.UIParent.height = 1400, 800
 env.GameTooltip, env.ItemRefTooltip = newWidget("GameTooltip"), newWidget("GameTooltip")
 env.GameTooltip.lines, env.ItemRefTooltip.lines = {}, {}
+env.GameTooltipStatusBar, env.GameTooltip.NineSlice = newWidget("StatusBar"), { GetBorderColor = function() return 0.9, 0.9, 0.9 end, SetBorderColor = function(self, r, g, b) self.ink = { r, g, b } end }
+for i = 1, 40 do   -- the tooltip's lines as separate pieces of text
+	local line = newWidget("FontString")
+	line.GetText = function() return env.GameTooltip.lines[i] and env.GameTooltip.lines[i][1] end
+	line.SetText = function(_, text) env.GameTooltip.lines[i][1] = text end
+	env["GameTooltipTextLeft" .. i] = line
+end
+world.units = {}
 env.ChatFrame1, env.SendMailNameEditBox, env.MerchantFrame = newWidget("Frame"), newWidget("EditBox"), newWidget("Frame")
 env.MerchantFrame.page = 1
 env.WorldMapFrame = newWidget("Frame")
@@ -368,6 +420,7 @@ world.maps = { { mapID = 9, name = "Azeroth", mapType = 1 }, { mapID = 1, name =
 	{ mapID = 3, name = "Nagrand", mapType = 3 }, { mapID = 4, name = "Deep Cave", mapType = 5 } }
 for i = 1, 10 do env["MerchantItem" .. i], env["MerchantItem" .. i .. "ItemButton"] = newWidget("Frame"), newWidget("Button", nil, nil, i) end
 env.AuctionHouseTableCellItemDisplayMixin = { UpdateDisplay = function() end }
+world.fixed = {}
 world.stock, world.have, world.mounts, world.pets = {}, {}, {}, {}
 env.ChatFrame1.events.TIME_PLAYED_MSG = true
 

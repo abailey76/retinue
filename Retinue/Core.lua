@@ -6,7 +6,7 @@
 --   game events -> Collect.lua -> RetinueDB -> Query.lua -> Views.lua -> Window.lua
 --                                                        -> Tooltip.lua
 --
--- Helpers.lua and Waypoints.lua stand apart: switchable conveniences that act on the game.
+-- Helpers.lua, Waypoints.lua and Units.lua stand apart: switchable conveniences that act on the game.
 local ADDON, ns = ...
 
 ns.version = C_AddOns.GetAddOnMetadata(ADDON, "Version") or "dev"
@@ -33,6 +33,7 @@ local DEFAULTS = {
 	knownItems = true,
 	tooltipPosition = "game",   -- "game", "world" or "all" (at the mouse)
 	waypoints = true,
+	unitTooltips = true,        -- class colours and details for players and creatures
 	arrowX = 0, arrowY = 200,   -- from the middle of the screen
 }
 

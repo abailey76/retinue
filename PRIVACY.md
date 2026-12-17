@@ -9,7 +9,7 @@ Retinue sends nothing to anyone.
   `WTF/Account/<your account>/SavedVariables/Retinue.lua`. Deleting it while the game is closed
   erases everything Retinue knows.
 - **What it records.** For each character you log in to: name, realm, guild, class, level, gold, time
-  played, location, items, gear, currencies, reputations, professions, talent builds, quests, lockouts, weekly
+  played, location, items, gear, transferable currencies, reputations, professions, talent builds, quests, lockouts, weekly
   progress, auctions, and mail (sender, subject, attachments and expiry, not the message text).
   `Retinue/Share.lua` lists every field. Waypoints you add are kept in the same file.
 
@@ -18,6 +18,9 @@ Retinue sends nothing to anyone.
 Most of Retinue only looks. Two options act for you, and both are off until you turn them on: selling
 junk, and repairing with your gold or the guild bank's. The mail menu only fills in a name. Retinue
 never sends mail, buys anything or posts auctions.
+
+Player tooltips ask the game for the item level of players you point at, the same request as inspecting them.
+Nothing about other players is saved: it's forgotten when you log out or reload.
 
 ## Exporting
 

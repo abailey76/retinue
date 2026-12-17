@@ -17,6 +17,17 @@ Retinue is for Retail only. It's safe to run alongside Altoholic and Pawn. They 
 
 To see errors as they happen, type `/console scriptErrors 1` once.
 
+## New in 0.2.1
+
+1. **Player tooltips.** Disable all four TipTac addons, then point at players in a city. Are the name, class, border and
+   health bar in their class color? Does the item level appear after a moment, and match inspecting them?
+2. **Target.** Watch someone change target. Does the line keep up?
+3. **Creatures.** Point at friendly and hostile ones, then an enemy while fighting it.
+4. **Dungeons.** This matters most: the game hides names in some fights. Point at enemies and group members
+   during a boss. You should see the normal tooltip with health, and no errors in `/ret report`.
+5. **Moving between tooltips.** After a player, point at an item. Is its border back to normal?
+6. **Currencies.** Does the page match the transferable ones in the game's own currency window?
+
 ## New in 0.2
 
 These six are new. Selling junk, repairing and waypoints have worked in the game for one player; known
