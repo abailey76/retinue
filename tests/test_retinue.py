@@ -461,6 +461,21 @@ def test_report_holds_no_names(client):
         assert private not in report
 
 
+def test_report_tells_worked_from_never_ran(client):
+    assert "bags: ok" in client.ns.Report() and "bank: not run since login" in client.ns.Report()
+    client.do("world.bags[6] = { [1] = { 2592, 40 } }")
+    client.w.Visit("Banker")
+    assert "bank: ok" in client.ns.Report()
+
+
+def test_report_includes_tooltip_and_export_errors():
+    c = Client().login()
+    c.do("ns.CountItem = function() error('tooltip broke') end W.env.C_EncodingUtil.CompressString = function() error('export broke') end")
+    c.tooltip(2589)
+    c.ns.ShowExport()
+    assert "tooltip broke" in c.ns.Report() and "export broke" in c.ns.Report()
+
+
 def test_commands(client):
     slash = client.env.SlashCmdList.RETINUE
     for text in ("", "", "linen", "options", "help", "alerts", "export", "import", "report"):

@@ -74,6 +74,7 @@ end)
 
 local collectors, order, dirty = {}, {}, {}
 local queued, warned
+local ran = {}   -- collectors that have worked since login, for the error report
 
 local function runCollector(name)
 	local c = collectors[name]
@@ -83,6 +84,7 @@ local function runCollector(name)
 	local ok, err = pcall(c.run, ns.me, ns.db)
 	if ok then
 		ns.errors[name] = nil
+		ran[name] = true
 	else
 		ns.errors[name] = tostring(err)
 		if not warned then
@@ -212,7 +214,10 @@ function ns.Report()
 	end
 	lines[#lines + 1] = ("%d characters (%d imported)"):format(chars, imported)
 	for _, name in ipairs(order) do
-		lines[#lines + 1] = ("%s: %s"):format(name, ns.errors[name] or "ok")
+		lines[#lines + 1] = ("%s: %s"):format(name, ns.errors[name] or (ran[name] and "ok" or "not run since login"))
+	end
+	for _, name in ipairs({ "tooltip", "export" }) do   -- these only report when they go wrong
+		if ns.errors[name] then lines[#lines + 1] = ("%s: %s"):format(name, ns.errors[name]) end
 	end
 	return table.concat(lines, "\n")
 end

@@ -26,7 +26,8 @@ Even one item is useful. The first five matter most, because only the real game 
 3. **Banks.** Visit your bank and Warband bank, close them, then search Items for something you keep in
    each. Is it all still there after `/reload`?
 4. **Tooltips.** Point at an item several characters have. Are the counts right? Try it in combat too.
-5. **The error report.** Type `/ret report`. Does every line say "ok"?
+5. **The error report.** Type `/ret report`. Every line should say "ok" or "not run since
+   login". Bank, mail and auction lines only run once you visit those places.
 6. **Mail.** Open a mailbox with something in it, then look at Timers. Send an item to another of your
    characters. Does it show up for them straight away?
 7. **Professions.** Open each profession window once, then look at Known recipes and Missing recipes.

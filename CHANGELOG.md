@@ -2,7 +2,8 @@
 
 ## 0.1.0 (test build)
 
-First version. Tested in a simulated client only, not yet in the game.
+First version. It loads and records characters in the game on patch 12.1.7; most features have only
+been tested in a simulated client so far.
 
 - Eleven views: Characters, Items, Gear, Talents, Professions, Currencies, Reputations, Weekly,
   Timers, Quests and Options, all searchable and sortable.
