@@ -11,6 +11,7 @@ local ACCENT = { 0.16, 0.44, 0.75 }   -- the blue Satchel uses for Retail
 local window, dialog
 local current, mode, searches = "characters", {}, {}
 local sorts = {}   -- "view:mode" -> { column, descending }
+local opened = {}  -- "view:mode" -> { all = true or nil, [row key] = open }
 
 local function fill(parent, color, layer)
 	local texture = parent:CreateTexture(nil, layer or "BACKGROUND")
@@ -44,7 +45,7 @@ local function active()
 	local m = v.modes and v.modes[mode[current] or 1] or {}
 	return v, {
 		columns = m.columns or v.columns, rows = m.rows or v.rows, footer = v.footer,
-		icons = m.icons or (v.icons and not m.rows), tight = v.tight,
+		icons = m.icons or (v.icons and not m.rows), closed = m.closed or (not m.rows and v.closed),
 		sort = m.sort or v.sort, descending = v.descending, id = current .. ":" .. (mode[current] or 1),
 	}
 end
@@ -53,6 +54,7 @@ local buildRows = ns.Cached(function(id)
 	local _, page = active()
 	local rows = page.rows()
 	for _, row in ipairs(rows) do   -- searchable text, without colours and pictures
+		rows.expandable = rows.expandable or row.children ~= nil or row.section ~= nil
 		local parts = { row.find }
 		for _, cell in ipairs(row) do
 			parts[#parts + 1] = type(cell) == "table" and (cell.find or cell[1]) or cell
@@ -100,7 +102,53 @@ function ns.VisibleRows()
 			return x[3] < y[3]
 		end)
 	end
+	page.expandable = buildRows(page.id).expandable
 	return rows, page, sort
+end
+
+---------------------------------------------------------------------------------------------
+-- Opening and closing
+--
+-- A row with children opens to show them underneath, and they can have children of their own.
+-- Section headings open and close the same way.
+
+local function isOpen(state, key, default)
+	if state[key] ~= nil then return state[key] end
+	return state.all or default or false
+end
+
+-- The lines to draw: headings, rows, and whatever is open beneath them.
+function ns.VisibleLines()
+	local rows, page, sort = ns.VisibleRows()
+	local state, searching = opened[page.id] or {}, (searches[current] or "") ~= ""
+	local lines, heading, headingOpen, count, headings, size = {}, nil, true, 0, 0, {}
+	for _, row in ipairs(rows) do
+		if row.section then size[row.section[1]] = (size[row.section[1]] or 0) + 1 end
+	end
+
+	local function add(row, depth, path, striped)
+		local key = row.children and path .. "/" .. tostring(row.key)
+		local open = key and isOpen(state, key)
+		lines[#lines + 1] = { row = row, page = page, depth = depth, key = key or nil, open = open, striped = striped }
+		if open then
+			for _, child in ipairs(row.children()) do add(child, depth + 1, key, false) end
+		end
+	end
+
+	for _, row in ipairs(rows) do
+		if row.section and row.section[1] ~= heading then
+			heading, count, headings = row.section[1], 0, headings + 1
+			local key = "#" .. heading
+			-- A search looks inside closed sections, so it opens them.
+			headingOpen = searching or isOpen(state, key, not page.closed or (page.closed == "rest" and headings == 1))
+			lines[#lines + 1] = { heading = ("%s  |cff7f909b%d|r"):format(heading, size[heading]), page = page, depth = 0, key = key, open = headingOpen }
+		end
+		if headingOpen then
+			count = count + 1
+			add(row, 0, "", count % 2 == 0)
+		end
+	end
+	return lines, page, sort, #rows
 end
 
 ---------------------------------------------------------------------------------------------
@@ -115,13 +163,29 @@ local function layoutColumns(columns)
 	return widths
 end
 
-local function placeCells(parent, cells, page)
-	local x, gap, indent = 0, page.tight and 4 or 10, (page.icons and 24 or 0) + (page.tight and 6 or 0)
+local ARROW, ICON, STEP, LABEL = 18, 24, 20, 190   -- widths: arrow, icon, each level of depth, detail label
+
+local function indentOf(page, depth)
+	return 10 + (page.expandable and ARROW or 0) + (page.icons and ICON or 0) + depth * STEP
+end
+
+local function placeCells(parent, cells, page, depth, isDetail)
+	local indent = indentOf(page, depth)
+	for _, cell in ipairs(cells) do cell:ClearAllPoints() end
+	if isDetail then   -- a label and a value, ignoring the page's columns
+		cells[1]:SetPoint("LEFT", parent, "LEFT", indent, 0)
+		cells[1]:SetWidth(LABEL - 10)
+		cells[2]:SetPoint("LEFT", parent, "LEFT", indent + LABEL, 0)
+		cells[2]:SetWidth(WIDTH - SIDEBAR - PAD * 2 - 24 - indent - LABEL - 10)
+		cells[1]:SetJustifyH("LEFT")
+		cells[2]:SetJustifyH("LEFT")
+		return
+	end
+	local x, gap = 0, 10
 	for i, width in ipairs(layoutColumns(page.columns)) do
-		local inset = i == 1 and indent or 0
-		cells[i]:ClearAllPoints()
-		cells[i]:SetPoint("LEFT", parent, "LEFT", x + gap + inset, 0)
-		cells[i]:SetWidth(width - gap * 2 - inset)
+		local left = i == 1 and indent or gap
+		cells[i]:SetPoint("LEFT", parent, "LEFT", x + left, 0)
+		cells[i]:SetWidth(width - left - gap)
 		cells[i]:SetJustifyH(page.columns[i][3] or "LEFT")
 		x = x + width
 	end
@@ -168,6 +232,8 @@ local function characterMenu(button, char)
 	end)
 end
 
+local redraw
+
 local function createRow(button)
 	button:SetHeight(ROW)
 	button.stripe = fill(button, STRIPE)
@@ -175,61 +241,87 @@ local function createRow(button)
 	fill(button, { 1, 1, 1, 0.06 }, "HIGHLIGHT"):SetAllPoints()
 	button.icon = button:CreateTexture(nil, "ARTWORK")
 	button.icon:SetSize(18, 18)
-	button.icon:SetPoint("LEFT", 10, 0)
 	button.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 	button.heading = label(button, "GameFontNormal")
-	button.heading:SetPoint("BOTTOMLEFT", 10, 5)
+	button.heading:SetPoint("LEFT", 10 + ARROW, -1)
+	button.arrow = button:CreateTexture(nil, "ARTWORK")
+	button.arrow:SetSize(14, 14)
 	button.cells = {}
 	button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 	button:SetScript("OnEnter", showTip)
 	button:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	button:SetScript("OnClick", function(self, which)
-		local row = self.row
-		if not row then return end   -- a heading
+		local row, line = self.row or {}, self.line
 		if which == "RightButton" then
 			if row.char then characterMenu(self, row.char) end
-		elseif row.click then
-			row.click()
 		elseif row.link and IsModifiedClick() then
 			local link = type(row.link) == "number" and select(2, C_Item.GetItemInfo(row.link)) or row.link
 			if type(link) == "string" then HandleModifiedItemClick(link) end
+		elseif line.key then
+			local id = line.page.id
+			opened[id] = opened[id] or {}
+			opened[id][line.key] = not line.open
+			redraw()
+		elseif row.click then
+			row.click()
 		end
 	end)
 end
 
 local function drawRow(button, data)
 	if not button.cells then createRow(button) end
-	local row, page = data.row or {}, data.page
-	button.row = data.row
+	local row, page, depth = data.row or {}, data.page, data.depth
+	button.row, button.line = data.row, data
 	button.heading:SetText(data.heading or "")
-	button.stripe:SetShown(data.striped)
+	button.stripe:SetShown(data.striped or depth > 0)
+	local shade = depth > 0 and INK or STRIPE
+	button.stripe:SetColorTexture(shade[1], shade[2], shade[3], 1)
+
+	button.arrow:SetShown(data.key ~= nil)
+	if data.key then
+		button.arrow:SetTexture(data.open and "Interface\\Buttons\\UI-MinusButton-Up" or "Interface\\Buttons\\UI-PlusButton-Up")
+		button.arrow:SetPoint("LEFT", depth == 0 and 8 or indentOf(page, depth) - ARROW, 0)
+	end
 	button.icon:SetShown(row.icon ~= nil)
-	if row.icon then button.icon:SetTexture(row.icon) end
-	for i = #button.cells + 1, #page.columns do button.cells[i] = label(button) end
+	if row.icon then
+		button.icon:SetTexture(row.icon)
+		button.icon:SetPoint("LEFT", 10 + (page.expandable and ARROW or 0), 0)
+	end
+
+	local count = row.detail and 2 or #page.columns
+	for i = #button.cells + 1, math.max(2, #page.columns) do
+		button.cells[i] = label(button)
+		button.layout = nil
+	end
 	for i, cell in ipairs(button.cells) do
 		local value = row[i]
-		cell:SetShown(i <= #page.columns)
+		cell:SetShown(i <= count)
 		cell:SetText(type(value) == "table" and value[1] or value or "")
 	end
-	if button.layout ~= page.id then
-		button.layout = page.id
-		placeCells(button, button.cells, page)
+	local layout = ("%s %d %s %s"):format(page.id, depth, tostring(row.detail), tostring(page.expandable))
+	if button.layout ~= layout then
+		button.layout = layout
+		placeCells(button, button.cells, page, depth, row.detail)
 	end
 end
 
 local SCOPE_NAMES = { all = "All characters", realm = "This realm" }
 local function scopeName() return SCOPE_NAMES[ns.options.scope] or ns.options.scope:gsub("^group:", "") end
 
-local function redraw()
+function redraw()
 	if not window or not window:IsShown() then return end
-	local rows, page, sort = ns.VisibleRows()
+	local lines, page, sort, count = ns.VisibleLines()
 	local v = ns.views[current]
 
 	window.title:SetText(v.title)
 	window.scope.text:SetText(scopeName() .. "  |cff7f909bv|r")
 	window.mode:SetShown(v.modes ~= nil)
 	if v.modes then window.mode.text:SetText(v.modes[mode[current] or 1][1] .. "  |cff7f909bv|r") end
-	window.footer:SetText(page.footer and page.footer(#rows) or "")
+	window.footer:SetText(page.footer and page.footer(count) or "")
+	window.expand:SetShown(page.expandable or false)
+	window.expand.text:SetText((opened[page.id] or {}).all and "Collapse all" or "Expand all")
+	window.expand:ClearAllPoints()
+	window.expand:SetPoint("RIGHT", v.modes and window.mode or window.scope, "LEFT", -4, 0)
 	local position = 0
 	for _, button in ipairs(window.nav) do
 		local shown = not button.view.shown or button.view.shown()
@@ -259,7 +351,7 @@ local function redraw()
 			header:ClearAllPoints()
 			header:SetPoint("LEFT", x, 0)
 			header:SetWidth(widths[i])
-			local gap = page.tight and 4 or 10
+			local gap = 10
 			header.text:SetPoint("LEFT", i == 1 and 10 or gap, 0)
 			header.text:SetPoint("RIGHT", -gap, 0)
 			header.text:SetJustifyH(column[3] or "LEFT")
@@ -268,19 +360,9 @@ local function redraw()
 		end
 	end
 
-	local list = {}
-	local heading, count = nil, 0
-	for _, row in ipairs(rows) do
-		if row.section and row.section[1] ~= heading then
-			heading, count = row.section[1], 0
-			list[#list + 1] = { heading = heading, page = page, striped = false }
-		end
-		count = count + 1
-		list[#list + 1] = { row = row, page = page, striped = count % 2 == 0 }
-	end
-	window.list:SetDataProvider(CreateDataProvider(list), ScrollBoxConstants.RetainScrollPosition)
-	window.empty:SetShown(#rows == 0)
-	if #rows == 0 then
+	window.list:SetDataProvider(CreateDataProvider(lines), ScrollBoxConstants.RetainScrollPosition)
+	window.empty:SetShown(count == 0)
+	if count == 0 then
 		window.empty:SetText((searches[current] or "") ~= "" and "Nothing matches your search."
 			or "Nothing recorded yet. Log in to each character once, and open its bank, mailbox\nand profession windows to record those too.")
 	end
@@ -403,6 +485,12 @@ local function build()
 	window.scope:SetPoint("RIGHT", window.search, "LEFT", -12, 0)
 	window.mode = textButton(window, 140, "RIGHT", modeMenu)
 	window.mode:SetPoint("RIGHT", window.scope, "LEFT", -4, 0)
+
+	window.expand = textButton(window, 90, "RIGHT", function()
+		local _, page = active()
+		opened[page.id] = not (opened[page.id] or {}).all and { all = true } or nil
+		redraw()
+	end)
 
 	window.header = CreateFrame("Frame", nil, window)
 	window.header:SetPoint("TOPLEFT", SIDEBAR + PAD, -48)

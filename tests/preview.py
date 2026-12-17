@@ -20,7 +20,7 @@ local H = 3600 local D = 86400
 local names = { [3316] = "Voidlight Marl", [3383] = "Champion Dawncrest", [3284] = "Hero Dawncrest" }
 for id, name in pairs(names) do db.currencies[id] = { name = name, group = id == 3316 and "Midnight" or "Season 2", order = id == 3316 and 1 or 5 } end
 local goods = { { 251285, "Argentleaf", 1 }, { 251283, "Tranquility Bloom", 1 }, { 2589, "Linen Cloth", 1 }, { 237364, "Refulgent Copper Ore", 1 }, { 238371, "Sunfire Silk Bolt", 3 }, { 6948, "Hearthstone", 1 }, { 19019, "Thunderfury, Blessed Blade of the Windseeker", 5 }, { 242650, "Flask of the Shattered Sun", 3 }, { 245881, "Thalassian Phoenix Oil", 2 }, { 239656, "Bright Linen", 1 } }
-for _, g in ipairs(goods) do db.items[g[1]] = { name = g[2], quality = g[3] } world.items[g[1]] = { name = g[2], quality = g[3] } end
+for _, g in ipairs(goods) do db.items[g[1]] = { name = g[2], quality = g[3] } world.items[g[1]] = { name = g[2], quality = g[3], type = g[3] > 1 and "Consumable" or "Tradeskill", class = g[3] > 1 and 0 or 7 } end
 local function alt(i, name, class, level, spec, ilvl, gold, seen, prof1, prof2, group)
 	local c = { name = name, realm = "Stormrage", class = class, race = "Human", faction = "Alliance", level = level, capped = level == 90, spec = spec, ilvl = ilvl, money = gold * 10000,
 		played = (i * 37 + 12) * D / 3, seen = W.now - seen, xp = 300, xpMax = 1000, rested = i * 120, resting = i % 2 == 0, guild = "Night Watch", zone = "Silvermoon City", bind = "Stormwind", group = group,
@@ -52,6 +52,8 @@ ns.me.capped, ns.me.level, ns.me.weekly = true, 90, ns.me.weekly
 db.banks.warband = { name = "Warband bank", money = 250000000, store = { bank = { size = 98, free = 20, items = { [2589] = 400, [251285] = 220 } } }, seen = 1 }
 ns.Touch()
 """
+# Lines to click on each page first, so the pictures show rows opened. Counted from 1, in order.
+OPEN = {"characters": [2], "items": [1, 5], "gear": [1], "talents": [1], "professions": [9, 4], "currencies": [2, 8], "weekly": [2]}
 
 FONT = next(p for p in ("/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf") if Path(p).exists())
 SIZES = {"GameFontHighlightLarge": 16, "GameFontNormalLarge": 16, "GameFontHighlightSmall": 10}
@@ -98,6 +100,8 @@ def id_of(w):
 
 def draw_text(draw, w, box, warnings):
     text = re.sub(r"\|T.*?\|t", "", w.text if isinstance(w.text, str) else str(w.text))
+    text = re.sub(r"\|H.*?\|h(.*?)\|h", r"\1", text)
+    text = re.sub(r"\|cnIQ(\d):", lambda m: "|cff" + ("9d9d9d", "ffffff", "1eff00", "0070dd", "a335ee", "ff8000")[int(m[1])], text)
     font = ImageFont.truetype(FONT, int(SIZES.get(w.template, 12) * SCALE))
     runs, color = [], COLORS.get(w.template, (255, 255, 255))
     base = color
@@ -139,6 +143,12 @@ def paint(image, w, cache, warnings):
         elif c.color:
             color = tuple(int(c.color[i] * 255) for i in (1, 2, 3, 4))
             draw.rectangle([v * SCALE for v in box], fill=color)
+        elif isinstance(c.texture, str) and "Button-Up" in c.texture:
+            l, t, r, b = (v * SCALE for v in box)
+            draw.rounded_rectangle([l, t, r, b], 4, fill=(70, 60, 40), outline=(170, 140, 70), width=2)
+            draw.line([l + 7, (t + b) / 2, r - 7, (t + b) / 2], fill=(255, 209, 0), width=3)
+            if "Plus" in c.texture:
+                draw.line([(l + r) / 2, t + 7, (l + r) / 2, b - 7], fill=(255, 209, 0), width=3)
         elif c.texture:
             draw.rounded_rectangle([v * SCALE for v in box], 4, fill=(90, 80, 60))
     if w.template == "SearchBoxTemplate":
@@ -172,6 +182,9 @@ def main(folder):
     for view in ("characters", "items", "gear", "talents", "weekly", "timers", "professions", "currencies", "reputations", "options"):
         client.ns.Open(view)
         client.w.Advance(1)
+        for number in OPEN.get(view, []):
+            client.do(f"local b = W.DrawList(W.env.RetinueWindow.list, 30)[{number}] if b.line.key then W.env.IsModifiedClick = function() return false end b.scripts.OnClick(b, 'LeftButton') end")
+            client.w.Advance(1)
         image, cut = render(client)
         image.save(folder / f"{view}.png")
         if cut:

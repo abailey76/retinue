@@ -1,11 +1,15 @@
 -- Views: each page of the window, described as data. A view has columns and a function that
 -- returns rows; Window.lua draws, searches and sorts them all the same way.
 --
--- To stay readable, a cell holds one thing. Anything longer belongs in the row's tooltip.
+-- To stay readable, a cell holds one thing. Anything longer belongs in the row's children.
 --
 -- A row is a list of cells plus optional extras:
 --   cell   "text" or { "text", sortValue }
---   section  { heading, order }: rows are grouped under headings
+--   section  { heading, order }: rows are grouped under headings that open and close. A view's
+--          closed says how they start: true for all closed, "rest" for all but the first
+--   children  function that returns more rows, shown underneath when the row is opened. They use
+--          the same columns, so figures line up. Give the parent a key that stays the same.
+--   detail  true for a child that is just a label and a value
 --   link   item link or id for the tooltip and shift-click      icon   texture
 --   tip    function(tooltip) that adds lines                    char   enables the right-click menu
 --   click  function run on left-click
@@ -20,37 +24,46 @@ end
 local MUTED = "|cff7f909b%s|r"
 local function muted(text) return MUTED:format((text:gsub("|r", "|r|cff7f909b"))) end
 
-local function addLine(tip, name, value) tip:AddDoubleLine(name, value, 0.5, 0.56, 0.61, 1, 1, 1) end
+local function detail(list, name, value, link)
+	if value then list[#list + 1] = { muted(name), tostring(value), detail = true, link = link } end
+end
 
-local function characterTip(char)
-	return function(tip)
-		tip:AddLine(ns.Name(char))
-		tip:AddLine(("%s%s"):format(char.race or "", char.guild and "  <" .. char.guild .. ">" or ""), 1, 1, 1)
-		local bags = char.store and char.store.bags
-		if not char.capped and (char.xpMax or 0) > 0 then addLine(tip, "Experience", ("%d%%"):format((char.xp or 0) / char.xpMax * 100)) end
-		if char.played then addLine(tip, "Time played", ns.Span(char.played)) end
-		if bags and bags.size then addLine(tip, "Bag space", ("%d of %d free"):format(bags.free or 0, bags.size)) end
-		addLine(tip, "Realm", char.realm or "?")
-		addLine(tip, "Location", char.zone or "?")
-		addLine(tip, "Hearthstone", char.bind or "?")
-		if char.group then addLine(tip, "Group", char.group) end
-		if char.from then addLine(tip, "Imported from", char.from) end
-		tip:AddLine("Right-click for options", 0.5, 0.56, 0.61)
+local function characterDetails(char)
+	return function()
+		local list, bags = {}, char.store and char.store.bags
+		detail(list, "Race", char.race)
+		detail(list, "Guild", char.guild)
+		detail(list, "Realm", char.realm)
+		if not char.capped and (char.xpMax or 0) > 0 then detail(list, "Experience", ("%d%%"):format((char.xp or 0) / char.xpMax * 100)) end
+		if char.played then detail(list, "Time played", ns.Span(char.played)) end
+		if bags and bags.size then detail(list, "Bag space", ("%d of %d free"):format(bags.free or 0, bags.size)) end
+		detail(list, "Location", char.zone)
+		detail(list, "Hearthstone", char.bind)
+		detail(list, "Group", char.group)
+		detail(list, "Imported from", char.from)
+		detail(list, "Options", "Right-click the character's name")
+		return list
 	end
 end
 
--- "Who has it": names the first in the list and counts the rest. Pointing at the row lists
--- everyone. Returns a cell and a tooltip function.
-local function holders(list, describe)
+-- "Who has it": names the first in the list and counts the rest. The full list is for children.
+local function holders(list)
 	local text = list[1] and ns.Name(list[1].owner) or ""
 	if #list > 1 then text = text .. muted(("  +%d more"):format(#list - 1)) end
 	local everyone = {}
 	for i, entry in ipairs(list) do everyone[i] = entry.owner.name or "" end
-	return { text, #list, find = table.concat(everyone, " ") }, function(tip)
+	return { text, #list, find = table.concat(everyone, " ") }
+end
+
+-- One child row per entry: the owner's name, then whatever cells(entry) returns.
+local function ownerRows(list, cells)
+	return function()
+		local rows = {}
 		for i, entry in ipairs(list) do
-			if i > 30 then return tip:AddLine(("and %d more"):format(#list - 30), 0.5, 0.56, 0.61) end
-			tip:AddDoubleLine(ns.Name(entry.owner), describe and describe(entry) or " ", nil, nil, nil, 1, 1, 1)
+			rows[i] = { ns.Name(entry.owner), cells(entry) }
+			rows[i].char = entry.owner.class and entry.owner or nil
 		end
+		return rows
 	end
 end
 
@@ -82,7 +95,7 @@ view({
 				ns.Name(c), { tostring(c.level), c.level }, { (c.ilvl or 0) > 0 and ("%.0f"):format(c.ilvl) or "", c.ilvl or 0 },
 				c.spec or "", { ns.Gold(c.money), c.money or 0 }, { rested and ("%d%%"):format(rested * 100) or "", rested or -1 },
 				{ online and "Now" or muted(ns.Ago(c.seen)), online and math.huge or c.seen or 0 },
-				char = c, tip = characterTip(c), find = table.concat({ c.guild or "", c.group or "", c.realm or "", c.zone or "" }, " "),
+				char = c, key = c.guid, children = characterDetails(c), find = table.concat({ c.guild or "", c.group or "", c.realm or "", c.zone or "" }, " "),
 			}
 		end
 		return rows
@@ -100,7 +113,7 @@ view({
 })
 
 view({
-	key = "items", title = "Items", hint = "Search by item or character", icons = true,
+	key = "items", title = "Items", hint = "Search by item or character", icons = true, closed = true,
 	columns = { { "Item", 420 }, { "Total", 110, "RIGHT" }, { "Held by", 0 } },
 	sort = 1,
 	rows = function()
@@ -120,10 +133,15 @@ view({
 		for id, item in pairs(held) do
 			table.sort(item, function(a, b) return a.count > b.count end)
 			local label, name = ns.ItemLabel(id)
-			-- No tip needed: the item's own tooltip already lists who has it.
+			local _, kind, _, _, _, class = C_Item.GetItemInfoInstant(id)
 			rows[#rows + 1] = {
-				{ label, name }, { BreakUpLargeNumbers(item.total), item.total }, (holders(item)),
+				{ label, name }, { BreakUpLargeNumbers(item.total), item.total }, holders(item),
+				key = id, children = function()
+					local _, list = ns.CountItem(id)
+					return ownerRows(list, function(e) return BreakUpLargeNumbers(e.count), muted(e.places) end)()
+				end,
 				icon = C_Item.GetItemIconByID(id), link = ns.db.items[id] and ns.db.items[id].link or id,
+				section = { kind or "Other", class or 99 }, find = kind,
 			}
 		end
 		return rows
@@ -131,28 +149,30 @@ view({
 	footer = function(shown) return ("%d items"):format(shown) end,
 })
 
-local SLOTS = {
-	{ 1, "Head" }, { 2, "Neck" }, { 3, "Shld" }, { 15, "Back" }, { 5, "Chest" }, { 9, "Wrist" }, { 10, "Hand" }, { 6, "Waist" },
-	{ 7, "Legs" }, { 8, "Feet" }, { 11, "Ring" }, { 12, "Ring" }, { 13, "Trnk" }, { 14, "Trnk" }, { 16, "Main" }, { 17, "Off" },
-}
-local gearColumns = { { "Name", 138 } }
-for i, slot in ipairs(SLOTS) do gearColumns[i + 1] = { slot[2], 44, "RIGHT" } end
+local SLOT_NAMES = { "Head", "Neck", "Shoulder", "Shirt", "Chest", "Waist", "Legs", "Feet", "Wrist", "Hands", "Ring", "Ring",
+	"Trinket", "Trinket", "Back", "Main hand", "Off hand", "Ranged", "Tabard" }
 view({
-	key = "gear", title = "Gear", columns = gearColumns, sort = 1, tight = true,
+	key = "gear", title = "Gear", sort = 3, descending = true,
+	columns = { { "Name", 240 }, { "Spec", 200 }, { "Item level", 120, "RIGHT" }, { "Lowest piece", 0 } },
 	rows = function()
 		local rows = {}
 		for i, c in ipairs(ns.Characters()) do
-			local row = { ns.Name(c), char = c }
-			for s, slot in ipairs(SLOTS) do
-				local piece = c.gear and c.gear[slot[1]]
-				row[s + 1] = piece and { tostring(piece.ilvl or "?"), piece.ilvl or 0 } or { "", -1 }
+			local low
+			for slot, piece in pairs(c.gear or {}) do
+				local counts = slot ~= 4 and slot ~= 19 and piece.ilvl   -- not the shirt or tabard
+				if counts and (not low or piece.ilvl < c.gear[low].ilvl or (piece.ilvl == c.gear[low].ilvl and slot < low)) then low = slot end
 			end
-			row.tip = function(tip)
-				tip:AddDoubleLine(ns.Name(c), c.ilvl and ("%.1f"):format(c.ilvl) or " ")
+			local row = {
+				ns.Name(c), c.spec or "", { (c.ilvl or 0) > 0 and ("%.1f"):format(c.ilvl) or "", c.ilvl or 0 },
+				{ low and (SLOT_NAMES[low] or "?") .. muted("  " .. c.gear[low].ilvl) or "", low and c.gear[low].ilvl or 0 }, char = c, key = c.guid,
+			}
+			row.children = function()
+				local list = {}
 				for slot = 1, 19 do
 					local piece = c.gear and c.gear[slot]
-					if piece then tip:AddDoubleLine(piece.link, piece.ilvl or " ", nil, nil, nil, 1, 1, 1) end
+					if piece then detail(list, SLOT_NAMES[slot], piece.link .. muted("   " .. (piece.ilvl or "")), piece.link) end
 				end
+				return list
 			end
 			rows[i] = row
 		end
@@ -162,7 +182,7 @@ view({
 
 view({
 	key = "talents", title = "Talents", hint = "Search by class or spec",
-	columns = { { "Name", 170 }, { "Spec", 150 }, { "Hero talents", 180 }, { "Loadout", 200 }, { "Import code", 0, "RIGHT" } },
+	columns = { { "Name", 240 }, { "Spec", 220 }, { "Hero talents", 0 } },
 	sort = 1,
 	rows = function()
 		local rows, patch = {}, select(4, GetBuildInfo())
@@ -170,22 +190,24 @@ view({
 			local build = c.build
 			local old = build and build.patch and build.patch ~= patch
 			rows[i] = {
-				ns.Name(c), build and build.specName or c.spec or "", build and build.hero or "", build and build.name or "",
-				{ build and (old and "|cffffd100Copy (older patch)|r" or "|cff52b788Copy|r") or "", build and (old and 1 or 2) or 0 },
-				char = c, find = c.class,
-				click = build and function()
-					ns.Dialog(("%s: %s"):format(c.name, build.specName), "Press Ctrl+C (Cmd+C on a Mac) to copy. Then, on a character of the same class, "
-						.. "open the talent window and choose Import from the loadout menu.", build.code)
-				end,
-				tip = function(tip)
-					tip:AddDoubleLine(ns.Name(c), build and build.specName or " ")
-					if not build then return tip:AddLine("Log in to this character to record its talents.", 0.5, 0.56, 0.61, true) end
+				ns.Name(c), build and build.specName or c.spec or "", build and build.hero or "", char = c, find = c.class,
+				key = c.guid, children = function()
+					local list = {}
+					if not build then
+						detail(list, "Talents", "Log in to this character to record them")
+						return list
+					end
+					detail(list, "Loadout", build.name)
 					for _, id in pairs(build.pvp or {}) do
 						local talent = C_SpecializationInfo.GetPvpTalentInfo(id)
-						if talent then addLine(tip, "PvP talent", talent.name) end
+						detail(list, "PvP talent", talent and talent.name)
 					end
-					if old then tip:AddLine("Recorded in an older patch. If talents have changed since, the game won't accept it.", 1, 0.82, 0, true) end
-					tip:AddLine("Click to copy the import code", 0.5, 0.56, 0.61)
+					detail(list, "Import code", "|cff52b788Click to copy|r" .. (old and "  |cffffd100(older patch, so the game may not accept it)|r" or ""))
+					list[#list].click = function()
+						ns.Dialog(("%s: %s"):format(c.name, build.specName), "Press Ctrl+C (Cmd+C on a Mac) to copy. Then, on a character of the same class, "
+							.. "open the talent window and choose Import from the loadout menu.", build.code)
+					end
+					return list
 				end,
 			}
 		end
@@ -202,13 +224,14 @@ local function recipeRows(missing)
 		local name, list = ns.RecipeName(id), {}
 		for i, char in ipairs(missing and lacks or knows) do list[i] = { owner = char } end
 		rows[#rows + 1] = {
-			name, (holders(list)), section = { profession, 0 }, find = profession,
+			name, holders(list), section = { profession, 0 }, find = profession, key = id,
 			icon = known and known.item and known.item > 0 and C_Item.GetItemIconByID(known.item) or nil,
 			link = known and known.item,
-			tip = function(tip)
-				if not (known and known.item) then tip:AddLine(name) end
-				if #knows > 0 then tip:AddLine("Known by " .. ns.NameList(knows), 1, 1, 1, true) end
-				if #lacks > 0 then tip:AddLine("Not known by " .. ns.NameList(lacks), 1, 1, 1, true) end
+			children = function()
+				local all = {}
+				for _, char in ipairs(knows) do all[#all + 1] = { owner = char, text = "|cff52b788Known|r" } end
+				for _, char in ipairs(lacks) do all[#all + 1] = { owner = char, text = muted("Not known") } end
+				return ownerRows(all, function(e) return e.text end)()
 			end,
 		}
 	end
@@ -223,62 +246,66 @@ local function recipeRows(missing)
 	return rows
 end
 
--- A profession as "Tailoring  80", with the rest in the tooltip.
-local function skillCell(name, p)
-	if not name then return "" end
-	return { name .. muted("  " .. (p.rank or 0)), name }
+-- Professions first: each opens to the characters who have it, and each of those to their
+-- skill in every expansion.
+local function professionChildren(list)
+	return function()
+		local rows = {}
+		for i, e in ipairs(list) do
+			local p, tiers = e.skill, {}
+			for _, tier in ipairs(p.tiers or {}) do detail(tiers, tier.name, tier.rank .. " / " .. tier.max) end
+			if not p.scanned then detail(tiers, "Recipes", "Open this profession's window on the character to record them") end
+			rows[i] = {
+				ns.Name(e.owner), ("%d / %d"):format(p.rank or 0, p.max or 0), p.scanned and tostring(e.recipes) or "",
+				e.concentration and ("%d / %d"):format(e.concentration, e.concentrationMax) or "",
+				char = e.owner, key = e.owner.guid, children = tiers[1] and function() return tiers end or nil,
+			}
+		end
+		return rows
+	end
 end
 view({
-	key = "professions", title = "Professions",
-	columns = { { "Name", 170 }, { "First", 210 }, { "Second", 210 }, { "Other skills", 0 } }, sort = 1,
+	key = "professions", title = "Professions", hint = "Search by profession or character",
+	columns = { { "Profession", 360 }, { "Skill", 130, "RIGHT" }, { "Recipes known", 140, "RIGHT" }, { "Concentration", 0, "RIGHT" } }, sort = 1,
 	modes = {
 		{ "Skills" },
-		{ "Known recipes", icons = true, columns = { { "Recipe", 480 }, { "Known by", 0 } }, sort = 1, rows = function() return recipeRows(false) end },
-		{ "Missing recipes", icons = true, columns = { { "Recipe", 480 }, { "Not known by", 0 } }, sort = 1, rows = function() return recipeRows(true) end },
+		{ "Known recipes", icons = true, closed = true, columns = { { "Recipe", 480 }, { "Known by", 0 } }, sort = 1, rows = function() return recipeRows(false) end },
+		{ "Missing recipes", icons = true, closed = true, columns = { { "Recipe", 480 }, { "Not known by", 0 } }, sort = 1, rows = function() return recipeRows(true) end },
 	},
 	rows = function()
-		local rows = {}
+		local byName = {}
 		for _, c in ipairs(ns.Characters()) do
-			local main, other, names = {}, {}, {}
 			for name, p in pairs(c.profs or {}) do
-				table.insert(p.primary and main or other, name)
-				names[#names + 1] = name
+				local entry = { owner = c, skill = p, recipes = 0 }
+				for _ in pairs(c.recipes and c.recipes[name] or {}) do entry.recipes = entry.recipes + 1 end
+				local conc = c.concentration and c.concentration[name]
+				if conc then entry.concentration, entry.concentrationMax = ns.Concentration(conc) end
+				byName[name] = byName[name] or {}
+				table.insert(byName[name], entry)
+				byName[name].primary = byName[name].primary or p.primary
 			end
-			table.sort(main) table.sort(other)
-			table.sort(names, function(a, b)
-				local x, y = c.profs[a].primary, c.profs[b].primary
-				if x ~= y then return x or false end
-				return a < b
+		end
+		local rows = {}
+		for name, list in pairs(byName) do
+			table.sort(list, function(a, b)
+				if (a.skill.rank or 0) ~= (b.skill.rank or 0) then return (a.skill.rank or 0) > (b.skill.rank or 0) end
+				return (a.owner.name or "") < (b.owner.name or "")
 			end)
-			if names[1] then
-				rows[#rows + 1] = {
-					ns.Name(c), skillCell(main[1], c.profs[main[1]]), skillCell(main[2], c.profs[main[2]]), muted(table.concat(other, ", ")), char = c,
-					tip = function(tip)
-						tip:AddLine(ns.Name(c))
-						for _, name in ipairs(names) do
-							local p, known = c.profs[name], 0
-							for _ in pairs(c.recipes and c.recipes[name] or {}) do known = known + 1 end
-							tip:AddLine(" ")
-							tip:AddDoubleLine(name, ("%d/%d"):format(p.rank or 0, p.max or 0), 1, 0.82, 0, 1, 1, 1)
-							for _, tier in ipairs(p.tiers or {}) do addLine(tip, tier.name, tier.rank .. "/" .. tier.max) end
-							if p.scanned then addLine(tip, "Recipes known", tostring(known)) end
-							local conc = c.concentration and c.concentration[name]
-							local amount, max
-							if conc then amount, max = ns.Concentration(conc) end
-							if amount then addLine(tip, "Concentration", amount .. "/" .. max) end
-						end
-						tip:AddLine(" ")
-						tip:AddLine("Open a profession's window on this character to record its recipes.", 0.5, 0.56, 0.61, true)
-					end,
-				}
-			end
+			local names = {}
+			for i, e in ipairs(list) do names[i] = e.owner.name or "" end
+			local best = list[1].skill.rank or 0
+			rows[#rows + 1] = {
+				{ name .. muted(("  %d character%s"):format(#list, #list == 1 and "" or "s")), name }, { muted("Best " .. best), best }, "", "",
+				key = name, section = list.primary and { "Main professions", 1 } or { "Other skills", 2 }, find = table.concat(names, " "),
+				children = professionChildren(list),
+			}
 		end
 		return rows
 	end,
 })
 
 view({
-	key = "currencies", title = "Currencies", columns = { { "Currency", 420 }, { "Total", 110, "RIGHT" }, { "Held by", 0 } }, sort = 1, icons = true,
+	key = "currencies", title = "Currencies", columns = { { "Currency", 420 }, { "Total", 110, "RIGHT" }, { "Held by", 0 } }, sort = 1, icons = true, closed = "rest",
 	rows = function()
 		local rows, sectionOf = {}, sections(ns.db.currencies)
 		for id, info in pairs(ns.db.currencies) do
@@ -294,15 +321,10 @@ view({
 			end
 			if total > 0 then
 				table.sort(list, function(a, b) return a.count > b.count end)
-				local cell, tip
-				if info.wide then
-					cell = muted("Whole account")
-				else
-					cell, tip = holders(list, function(e) return BreakUpLargeNumbers(e.count) end)
-				end
 				rows[#rows + 1] = {
-					info.name, { BreakUpLargeNumbers(total), total }, cell, icon = info.icon, section = sectionOf(info),
-					tip = tip and function(t) t:AddLine(info.name) tip(t) end,
+					info.name, { BreakUpLargeNumbers(total), total }, info.wide and muted("Whole account") or holders(list),
+					icon = info.icon, section = sectionOf(info), key = id,
+					children = not info.wide and ownerRows(list, function(e) return BreakUpLargeNumbers(e.count) end) or nil,
 				}
 			end
 		end
@@ -314,11 +336,11 @@ local function standing(rep)
 	return rep.label or _G["FACTION_STANDING_LABEL" .. rep.rank] or "?"
 end
 local function progress(rep)
-	if (rep.max or 0) <= 0 then return standing(rep) end
-	return ("%s  %s/%s"):format(standing(rep), BreakUpLargeNumbers(rep.cur), BreakUpLargeNumbers(rep.max))
+	local text = (rep.max or 0) > 0 and ("%s / %s"):format(BreakUpLargeNumbers(rep.cur), BreakUpLargeNumbers(rep.max)) or ""
+	return muted(text) .. (rep.reward and "  |cffffd100Reward waiting|r" or "")
 end
 view({
-	key = "reputations", title = "Reputations", columns = { { "Faction", 330 }, { "Best standing", 200 }, { "Who", 0 } }, sort = 1,
+	key = "reputations", title = "Reputations", columns = { { "Faction", 330 }, { "Best standing", 200 }, { "Who", 0 } }, sort = 1, closed = "rest",
 	rows = function()
 		local rows, sectionOf = {}, sections(ns.db.factions)
 		for id, info in pairs(ns.db.factions) do
@@ -337,15 +359,14 @@ view({
 					return a.rep.cur > b.rep.cur
 				end)
 				local best = info.wide and newest.rep or list[1].rep
-				local cell, tip
-				if info.wide then
-					cell, tip = muted("Whole account"), function(t) t:AddLine(progress(best), 1, 1, 1) end
-				else
-					cell, tip = holders(list, function(e) return progress(e.rep) .. (e.rep.reward and " |cffffd100(reward)|r" or "") end)
-				end
 				rows[#rows + 1] = {
 					info.name, { standing(best) .. (reward and "  |cffffd100Reward|r" or ""), best.rank + best.cur / math.max(best.max, best.cur + 1) },
-					cell, section = sectionOf(info), tip = function(t) t:AddLine(info.name) tip(t) end,
+					info.wide and muted("Whole account") or holders(list), section = sectionOf(info), key = id,
+					children = info.wide and function()
+						local lines = {}
+						detail(lines, "Progress", progress(best))
+						return lines
+					end or ownerRows(list, function(e) return standing(e.rep), progress(e.rep) end),
 				}
 			end
 		end
@@ -353,7 +374,7 @@ view({
 	end,
 })
 
--- Rewards unlocked in a Great Vault row, such as "2/3". The tooltip has the progress.
+-- Rewards unlocked in a Great Vault row, such as "2/3". The children have the progress.
 local function vaultCell(weekly, kind)
 	local slots = weekly and weekly.vault[kind]
 	if not slots then return { "", -1 } end
@@ -388,15 +409,22 @@ view({
 				{ key and ("+%d  %s"):format(w.keyLevel, w.keyName or "") or "", key and w.keyLevel or 0 },
 				{ w and (w.rating or 0) > 0 and tostring(w.rating) or "", w and w.rating or 0 },
 				{ w and w.claim and "|cffffd100Waiting|r" or "", w and w.claim and 1 or 0 }, char = c,
-				tip = function(tip)
-					tip:AddLine(ns.Name(c))
+				key = c.guid, children = function()
+					local list, now = {}, GetServerTime()
 					for _, row in ipairs({ { "Raid", kinds.Raid }, { "Dungeons", kinds.Activities }, { "World", kinds.World } }) do
-						for _, slot in ipairs(w and w.vault[row[2]] or {}) do
-							local done = slot.progress >= slot.threshold
-							addLine(tip, row[1], done and "|cff52b788Unlocked|r" or ("%d of %d"):format(slot.progress, slot.threshold))
+						for slot, s in ipairs(w and w.vault[row[2]] or {}) do
+							detail(list, ("%s, reward %d"):format(row[1], slot),
+								s.progress >= s.threshold and "|cff52b788Unlocked|r" or ("%d of %d"):format(s.progress, s.threshold))
 						end
 					end
-					if w and w.claim then tip:AddLine("A Great Vault reward is waiting.", 1, 0.82, 0) end
+					for _, lock in ipairs(c.locks or {}) do
+						if lock.expires > now then
+							detail(list, "Locked to", lock.name .. muted(("  %s %s"):format(lock.difficulty or "",
+								(lock.total or 0) > 0 and ("%d/%d"):format(lock.done, lock.total) or "")))
+						end
+					end
+					if not list[1] then detail(list, "This week", "Nothing recorded") end
+					return list
 				end,
 			}
 		end
@@ -405,30 +433,22 @@ view({
 	footer = function() return "Weekly reset in " .. ns.Span(C_DateAndTime.GetSecondsUntilWeeklyReset()) end,
 })
 
-local function timerRows(...)
-	local kinds, rows = {}, {}
-	for _, kind in ipairs({ ... }) do kinds[kind] = true end
-	for _, t in ipairs(ns.Timers()) do
-		if not next(kinds) or kinds[t.kind] then
-			rows[#rows + 1] = {
-				{ ns.Left(t.when, t.kind == "Mail"), t.when }, muted(t.kind), ns.Name(t.owner), t.what, muted(t.detail), char = t.owner, link = t.item,
-			}
-		end
-	end
-	return rows
-end
+local TIMER_SECTIONS = {
+	Mail = { "Mail", 1 }, Auction = { "Auctions", 2 }, Bid = { "Bids", 3 }, Lockout = { "Lockouts", 4 }, Cooldown = { "Crafting", 5 },
+}
 view({
 	key = "timers", title = "Timers",
-	columns = { { "Time left", 100 }, { "Type", 100 }, { "Name", 150 }, { "What", 250 }, { "Details", 0 } },
-	sort = 1,
-	modes = {
-		{ "Everything" },
-		{ "Mail", rows = function() return timerRows("Mail") end },
-		{ "Auctions and bids", rows = function() return timerRows("Auction", "Bid") end },
-		{ "Lockouts", rows = function() return timerRows("Lockout") end },
-		{ "Crafting", rows = function() return timerRows("Cooldown") end },
-	},
-	rows = function() return timerRows() end,
+	columns = { { "Time left", 130 }, { "Name", 170 }, { "What", 270 }, { "Details", 0 } }, sort = 1,
+	rows = function()
+		local rows = {}
+		for i, t in ipairs(ns.Timers()) do
+			rows[i] = {
+				{ ns.Left(t.when, t.kind == "Mail"), t.when }, ns.Name(t.owner), t.what, muted(t.detail),
+				char = t.owner, link = t.item, section = TIMER_SECTIONS[t.kind], find = t.kind,
+			}
+		end
+		return rows
+	end,
 	footer = function()
 		local waiting = {}
 		for _, c in ipairs(ns.Characters()) do
@@ -449,8 +469,10 @@ view({
 			end
 		end
 		for _, q in pairs(quests) do
-			local cell, tip = holders(q, function(e) return e.done and "|cff52b788Ready to turn in|r" or "In progress" end)
-			rows[#rows + 1] = { q.title, { tostring(q.level), q.level }, cell, tip = function(t) t:AddLine(q.title) tip(t) end }
+			rows[#rows + 1] = {
+				q.title, { tostring(q.level), q.level }, holders(q), key = q.title,
+				children = ownerRows(q, function(e) return "", e.done and "|cff52b788Ready to turn in|r" or muted("In progress") end),
+			}
 		end
 		return rows
 	end,

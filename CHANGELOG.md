@@ -7,6 +7,7 @@ been tested in a simulated client so far.
 
 - Eleven views: Characters, Items, Gear, Talents, Professions, Currencies, Reputations, Weekly,
   Timers, Quests and Options, all searchable and sortable.
+- Lines and headings open to show more, so each page starts short.
 - Tooltips show who has an item and where, who knows a recipe, and who can craft an item.
 - The talent build each character is using, with an import code to copy.
 - Warband bank, guild bank, mail (including mail you send to your own characters) and auctions.

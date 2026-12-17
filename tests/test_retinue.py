@@ -67,8 +67,8 @@ def test_mail(client):
     assert me.store.mail["items"][2592] == 15
     assert me.store.mail["items"][19019] is None      # unpaid cash on delivery isn't yours
     assert me.mailWaiting == 58
-    rows = client.rows("timers", mode="Mail")
-    assert len(rows) == 2 and rows[0][3] == "Buy this"   # soonest first
+    rows = client.rows("timers", search="mail")
+    assert len(rows) == 2 and rows[0][2] == "Buy this"   # soonest first
     client.ns.PrintAlerts(True)
     assert any("Mail running out" in line for line in client.w.chat.values())
 
@@ -98,8 +98,8 @@ def test_auctions(client):
     client.w.Visit("Auctioneer", lambda: client.w.Fire("OWNED_AUCTIONS_UPDATED"))
     me = client.ns.me
     assert me.store.auctions["items"][2592] == 20 and me.store.auctions["items"][10050] is None
-    rows = client.rows("timers", mode="Auctions and bids")
-    assert len(rows) == 2 and any("Sold" in r[4] for r in rows)
+    rows = client.rows("timers", search="auction")
+    assert len(rows) == 2 and any("Sold" in r[3] for r in rows)
 
 
 def test_guild_bank_keeps_tabs_that_have_not_arrived(client):
@@ -135,6 +135,28 @@ def test_reputations(client):
     assert rows["Silvermoon Court"][1] == "Renown 14"
 
 
+def lines(c):
+    """What the open page shows, line by line: # for headings, indented by depth."""
+    c.w.Advance(1)
+    strip = re.compile(r"\|c[0-9a-f]{8}|\|r|\|H.*?\|h|\|h|\|cnIQ\d:")
+    out = []
+    for line in c.env.RetinueWindow.list.data.values():
+        if line.heading:
+            out.append("# " + strip.sub("", line.heading))
+        else:
+            cells = [line.row[i] for i in range(1, len(line.row) + 1)]
+            cells = [x if isinstance(x, (str, int, float)) or x is None else x[1] for x in cells]
+            out.append("  " * line.depth + " | ".join(strip.sub("", str(x)) for x in cells if x not in (None, "")))
+    return out
+
+
+def press(c, number, button="LeftButton"):
+    """Clicks a line of the open page, without Shift held."""
+    c.do(f"local b = W.DrawList(W.env.RetinueWindow.list, 500)[{number}] local old = W.env.IsModifiedClick "
+         f"W.env.IsModifiedClick = function() return false end b.scripts.OnEnter(b) b.scripts.OnClick(b, '{button}') W.env.IsModifiedClick = old")
+    c.w.Advance(1)
+
+
 def open_profession(c):
     c.w.Fire("TRADE_SKILL_LIST_UPDATE")
     c.w.Advance(1)
@@ -148,16 +170,19 @@ def test_professions_and_recipes(client):
     assert client.ns.me.recipes.Tailoring[18405] is None
     assert client.eval("db.recipes[12065].item") == 10050
     assert client.rows("professions", mode="Known recipes")[0] == ["Mageweave Bag", "Aldra"]
-    assert len(client.rows("timers", mode="Crafting")) >= 1
+    assert len(client.rows("timers", search="cooldown")) >= 1
     assert "Crafted by Aldra" in client.tooltip(10050)
     missing = client.rows("professions", mode="Missing recipes")
     assert [r[0] for r in missing] == ["Runecloth Bag"] and "Aldra" in missing[0][1]
     assert "Not known by Aldra" in client.tooltip(14468)
-    skills = client.rows("professions", search="tailoring", mode="Skills")
-    assert skills[0] == ["Aldra", "Tailoring  80", "", "Cooking, Fishing"]
-    client.w.Advance(1)
-    client.do("local b = W.DrawList(W.env.RetinueWindow.list, 5)[1] W.env.GameTooltip.lines = {} b.scripts.OnEnter(b)")
-    assert "400/1000" in [line[2] for line in client.env.GameTooltip.lines.values()]
+    client.rows("professions", search="tailoring", mode="Skills")
+    assert lines(client) == ["# Main professions  1", "Tailoring  1 character | Best 80"]
+    press(client, 2)
+    assert lines(client)[2] == "  Aldra | 80 / 100 | 1 | 400 / 1000"
+    press(client, 3)
+    assert lines(client)[3] == "    Midnight | 80 / 100"
+    press(client, 2)
+    assert len(lines(client)) == 2
 
 
 def test_professions_not_loaded_yet_does_not_erase_them(client):
@@ -206,10 +231,11 @@ def test_simulated_codes_match_blizzards_format(client):
 def test_talents_in_use(client):
     build = client.ns.me.build
     assert (build.specName, build.name, build.hero, build.code) == ("Fire", "Raid", "Sunfury", "C4DAactive")
-    assert client.rows("talents") == [["Aldra", "Fire", "Sunfury", "Raid", "Copy"]]
+    assert client.rows("talents") == [["Aldra", "Fire", "Sunfury"]]
     assert len(client.rows("talents", search="mage fire")) == 1
-    client.w.Advance(1)
-    client.do("local b = W.DrawList(W.env.RetinueWindow.list, 5)[1] b.scripts.OnClick(b, 'LeftButton')")
+    press(client, 1)
+    assert lines(client)[1:] == ["  Loadout | Raid", "  PvP talent | PvP 70", "  Import code | Click to copy"]
+    press(client, 4)
     assert client.env.RetinueDialog.box.text == "C4DAactive"
 
 
@@ -226,7 +252,9 @@ def test_switching_spec_replaces_the_build(client):
 
 def test_codes_from_an_older_patch_are_marked(client):
     client.do("ns.me.build.patch = 120105 ns.Touch()")
-    assert client.rows("talents")[0][4] == "Copy (older patch)"
+    client.rows("talents")
+    press(client, 1)
+    assert "older patch" in lines(client)[-1]
 
 
 def test_loadouts_saved_by_earlier_builds_are_removed(client):
@@ -318,7 +346,7 @@ def test_realm_is_shown_only_for_shared_names(client):
 
 def headings(c):
     c.w.Advance(1)
-    return [d.heading for d in c.env.RetinueWindow.list.data.values() if d.heading]
+    return [d.heading.split("  ")[0] for d in c.env.RetinueWindow.list.data.values() if d.heading]
 
 
 def test_currencies_and_reputations_are_grouped(client):
@@ -334,6 +362,57 @@ def test_currencies_and_reputations_are_grouped(client):
     shown = headings(client)
     assert len(shown) == len(set(shown))
     client.do("local b = W.DrawList(W.env.RetinueWindow.list, 5)[1] b.scripts.OnEnter(b) b.scripts.OnClick(b, 'LeftButton')")
+
+
+def test_items_open_to_who_has_them_and_where(client):
+    client.w.Visit("GuildBanker")
+    d = alt(client).login()
+    d.rows("items")
+    assert lines(d) == ["# x  3"]                     # groups start closed
+    press(d, 1)
+    assert len(lines(d)) == 4
+    number = next(i for i, text in enumerate(lines(d), 1) if text.startswith("Linen"))
+    press(d, number)
+    assert sorted(lines(d)[number:number + 3]) == ["  <Night Watch> | 200 | Tab 1 200", "  Aldra | 20 | Bags 20", "  Borin | 20 | Bags 20"]
+    # A search looks inside closed groups.
+    press(d, 1)
+    assert len(lines(d)) == 1
+    d.rows("items", search="linen")
+    assert len(lines(d)) == 5
+    assert d.problems() == ({}, {})
+
+
+def test_gear_shows_the_lowest_piece_and_opens_to_all(client):
+    client.do("world.gear[4] = 2589 world.items[2589].ilvl = 1 world.items[7146].ilvl = 200 world.gear[8] = 7146")
+    client.w.Fire("PLAYER_EQUIPMENT_CHANGED")
+    client.w.Advance(1)
+    assert client.rows("gear")[0] == ["Aldra", "Fire", "258.4", "Feet  200"]
+    press(client, 1)
+    assert lines(client)[2] == "  Feet | [The Scarlet Key]   200"
+
+
+def test_expand_and_collapse_all(client):
+    client.w.Visit("GuildBanker")
+    open_profession(client)
+    for view in client.ns.views.values():
+        if view.key and view.key != "options":
+            client.rows(view.key)
+            before = lines(client)
+            client.do("local w = W.env.RetinueWindow if w.expand.shown then w.expand.scripts.OnClick(w.expand) end")
+            opened = lines(client)
+            assert len(opened) >= len(before)
+            client.do("for _, b in ipairs(W.DrawList(W.env.RetinueWindow.list, 500)) do b.scripts.OnEnter(b) end")
+            client.do("local w = W.env.RetinueWindow if w.expand.shown then w.expand.scripts.OnClick(w.expand) end")
+            assert lines(client) == before, view.key
+
+
+def test_older_expansions_start_closed(client):
+    client.do("""world.currencies = { { name = "Midnight", header = true }, { name = "Zeta", id = 1, n = 5 }, { name = "Legacy", header = true }, { name = "Alpha", id = 2, n = 5 } }""")
+    client.w.Fire("CURRENCY_DISPLAY_UPDATE")
+    client.w.Advance(1)
+    client.do("db.currencies[3316], db.currencies[9] = nil, nil")
+    client.rows("currencies")
+    assert lines(client) == ["# Midnight  1", "Zeta | 5 | Aldra", "# Legacy  1"]
 
 
 def test_long_lists_of_owners_stay_short(client):

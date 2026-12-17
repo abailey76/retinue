@@ -8,22 +8,25 @@ libraries, no network use. It's for Retail only.
 been tested in a simulation. See [TESTING.md](TESTING.md)
 for how to install it and what to check.
 
-![Layout sketch of the Characters page](docs/characters.png)
+![Layout sketch of the Professions page](docs/professions.png)
 
 *A layout sketch drawn from the addon's own code with invented characters, not a screenshot.*
 
 ## Features
 
+- **Lists that open.** Every page shows one line for each thing. Click a line or a heading to see more,
+  or use **Expand all**.
 - **Characters.** Level, item level, spec, gold, rested XP and when you last played each one, with totals.
-  Point at a character for time played, bag space and more. Rested XP is estimated for characters who are
+  Opens to time played, bag space, location and more. Rested XP is estimated for characters who are
   logged out.
 - **Items.** Search everything you own: bags, banks, mail, auctions, worn gear, the Warband bank and
-  guild banks. Each item shows its total and who has the most. Point at it for the full list.
-- **Gear.** Every character's item level in every slot.
-- **Talents.** The build each character is using. Click one to copy its import code, then import it on any
-  character of the same class.
-- **Professions.** Skill levels, concentration, every recipe someone knows, and every recipe someone
-  is missing.
+  guild banks. Grouped by type; each item opens to who has it and where.
+- **Gear.** Each character's item level and lowest piece, opening to everything they're wearing.
+- **Talents.** The build each character is using, with an import code to copy and use on any character
+  of the same class.
+- **Professions.** Each profession opens to the characters who have it, with skill, recipes known and
+  concentration, then to their skill in each expansion. Also lists every recipe someone knows, and
+  every recipe someone is missing.
 - **Currencies and reputations.** Totals, the best standing, and who has it. Includes renown,
   friendships and paragon rewards.
 - **Weekly.** Great Vault progress, keystone and rating. After the weekly reset, it shows who
@@ -78,7 +81,7 @@ game events → Collect.lua → RetinueDB → Query.lua → Views.lua → Window
   `Share.lua`, and a page to `Views.lua`. Search, sorting, filters and export then work on it.
 - **Collection is light.** Events only mark a collector as due. Each runs once, a moment later, and
   never in combat.
-- **Pages stay readable.** A cell holds one thing, and anything longer goes in the row's tooltip.
+- **Pages stay readable.** A cell holds one thing, and anything longer goes in rows that open underneath.
 - **Problems stay contained.** If a patch breaks one collector, the others carry on and `/ret report`
   names the broken one.
 
