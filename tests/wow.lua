@@ -62,6 +62,9 @@ function Widget:SetText(t)
 	if self.scripts.OnTextChanged then self.scripts.OnTextChanged(self) end
 end
 function Widget:GetText() return self.text or "" end
+function Widget:SetRotation(r) self.rotation = r end
+function Widget:SetOwner(owner, anchor) self.owner, self.anchor = owner, anchor end
+function Widget:SetVertexColor(...) self.vertex = { ... } end
 function Widget:SetJustifyH(v) self.justify = v end
 function Widget:SetWordWrap(v) self.wrap = v end
 function Widget:SetColorTexture(r, g, b, a) self.color = { r, g, b, a or 1 } end
@@ -96,7 +99,7 @@ end
 ---------------------------------------------------------------------------------------------
 -- The game, as this simulated character sees it
 
-local Enum = { PlayerInteractionType = { Banker = 8, GuildBanker = 10, MailInfo = 17, Auctioneer = 21, CharacterBanker = 67, AccountBanker = 68 },
+local Enum = { UIMapType = { Zone = 3 }, PlayerInteractionType = { Banker = 8, GuildBanker = 10, MailInfo = 17, Auctioneer = 21, CharacterBanker = 67, AccountBanker = 68 },
 	BankType = { Character = 0, Guild = 1, Account = 2 }, ItemClass = { Recipe = 9 }, TooltipDataType = { Item = 0 },
 	AuctionStatus = { Active = 0, Sold = 1 }, WeeklyRewardChestThresholdType = { Activities = 1, RankedPvP = 2, Raid = 3, World = 6 } }
 Enum.BagIndex = {}
@@ -136,9 +139,10 @@ local api = {
 	end,
 	["TooltipDataProcessor.AddTooltipPostCall"] = function(_, fn) postCalls[#postCalls + 1] = fn end,
 	print = function(text) W.chat[#W.chat + 1] = text end,
-	hooksecurefunc = function(name, fn)
-		local old = W.env[name]
-		rawset(W.env, name, function(...) old(...) fn(...) end)
+	hooksecurefunc = function(owner, name, fn)
+		if not fn then owner, name, fn = W.env, owner, name end
+		local old = owner[name]
+		rawset(owner, name, function(...) old(...) fn(...) end)
 	end,
 	issecretvalue = function(v) return v == world.secret and v ~= nil end,
 	strtrim = function(s) return (s:gsub("^%s+", ""):gsub("%s+$", "")) end,
@@ -214,6 +218,53 @@ local api = {
 	SendMail = function() end, GetSendMailMoney = function() return 10000 end, GetSendMailCOD = function() return 0 end,
 	GetSendMailItem = function(a) local e = world.sending[a] if e then return world.items[e[1]].name, e[1], 1, e[2], 1 end end,
 	GetSendMailItemLink = function(a) return world.link(world.sending[a][1]) end,
+
+	-- Merchants
+	["C_MerchantFrame.IsSellAllJunkEnabled"] = function() return true end, ["C_MerchantFrame.GetNumJunkItems"] = function() return world.junk or 0 end,
+	["C_MerchantFrame.SellAllJunkItems"] = function() W.calls[#W.calls + 1] = "sell" world.junk = 0 world.money = world.money + 500 end,
+	CanMerchantRepair = function() return not world.noRepair end, GetRepairAllCost = function() return world.damage or 0, (world.damage or 0) > 0 end,
+	CanGuildBankRepair = function() return world.guildRepair ~= nil end, GetGuildBankWithdrawMoney = function() return world.guildRepair end,
+	RepairAllItems = function(guild)
+		W.calls[#W.calls + 1] = guild and "repair guild" or "repair own"
+		if guild and world.guildBankEmpty then return end
+		if not guild then world.money = world.money - world.damage end
+		world.damage = 0
+	end,
+	IsShiftKeyDown = function() return world.shift or false end,
+	MERCHANT_ITEMS_PER_PAGE = 10, GetMerchantNumItems = function() return #world.stock end, GetMerchantItemID = function(i) return world.stock[i] end,
+	MerchantFrame_UpdateMerchantInfo = function() W.tints = {} end,
+	SetItemButtonTextureVertexColor = function(button) W.tints[#W.tints + 1] = button.name end, SetItemButtonNameFrameVertexColor = function() end,
+
+	-- Collections
+	ITEM_SPELL_KNOWN = "Already known", PlayerHasToy = function(id) return world.have[id] == "toy" end,
+	["C_MountJournal.GetMountFromItem"] = function(id) return world.mounts[id] end,
+	["C_MountJournal.GetMountInfoByID"] = function(mount) return "Mount", 1, 1, false, true, 1, false, false, nil, false, world.have[mount] == "mount" end,
+	["C_PetJournal.GetPetInfoByItemID"] = function(id) if world.pets[id] then return "Pet", 1, 1, 1, "", "", false, true, true, false, true, 1, world.pets[id] end end,
+	["C_PetJournal.GetNumCollectedInfo"] = function(species) return world.have["pet" .. species] and 1 or 0, 3 end,
+	["C_TooltipInfo.GetItemByID"] = function(id) return { lines = { { leftText = "Name" }, { leftText = world.have[id] == "spell" and "Already known" or world.secret } } } end,
+
+	-- The map: zones are 1000 yards square. Zone 1's corner is 5000, 5000 and zone 2 is south of it.
+	CreateVector2D = function(x, y) return { x = x, y = y } end,
+	["UiMapPoint.CreateFromCoordinates"] = function(map, x, y) return { uiMapID = map, position = { x = x, y = y } } end,
+	["C_Map.GetBestMapForUnit"] = function() return world.map end,
+	["C_Map.GetMapInfo"] = function(id) for _, m in ipairs(world.maps) do if m.mapID == id then return m end end end,
+	["C_Map.GetMapChildrenInfo"] = function() return world.maps end,
+	["C_Map.GetWorldPosFromMapPos"] = function(id, p)
+		if id == 3 then return 1, { x = 0, y = 0 } end
+		return 0, { x = 5000 - (id - 1) * 1000 - p.y * 1000, y = 5000 - p.x * 1000 }
+	end,
+	UnitPosition = function() if world.at then return world.at[1], world.at[2], 0, 0 end end,
+	GetPlayerFacing = function() return world.facing end,
+	["C_Map.CanSetUserWaypointOnMap"] = function(id) return id ~= 4 end,
+	["C_Map.SetUserWaypoint"] = function(p) world.pin = p W.Fire("USER_WAYPOINT_UPDATED") return true end,
+	["C_Map.ClearUserWaypoint"] = function() world.pin = nil W.Fire("USER_WAYPOINT_UPDATED") end,
+	["C_Map.GetUserWaypoint"] = function() return world.pin end,
+	["C_SuperTrack.IsSuperTrackingAnything"] = function() return world.tracking or false end,
+	["C_SuperTrack.SetSuperTrackedUserWaypoint"] = function() world.tracking = "pin" end,
+	["C_AddOns.IsAddOnLoaded"] = function(name) return name == "TomTom" and world.tomtom or false end,
+
+	-- Tooltip position
+	GameTooltip_SetDefaultAnchor = function(tip, parent) tip:SetOwner(parent, "ANCHOR_NONE") end,
 
 	-- Auctions
 	["C_AuctionHouse.GetNumOwnedAuctions"] = function() return #world.auctions end, ["C_AuctionHouse.GetNumBids"] = function() return 0 end,
@@ -308,7 +359,16 @@ env.UIParent, env.Minimap = newWidget("Frame"), newWidget("Frame")
 env.UIParent.width, env.UIParent.height = 1400, 800
 env.GameTooltip, env.ItemRefTooltip = newWidget("GameTooltip"), newWidget("GameTooltip")
 env.GameTooltip.lines, env.ItemRefTooltip.lines = {}, {}
-env.ChatFrame1 = newWidget("Frame")
+env.ChatFrame1, env.SendMailNameEditBox, env.MerchantFrame = newWidget("Frame"), newWidget("EditBox"), newWidget("Frame")
+env.MerchantFrame.page = 1
+env.WorldMapFrame = newWidget("Frame")
+env.WorldMapFrame.shown = false
+world.map, world.at, world.facing = 1, { 4500, 4500 }, 0
+world.maps = { { mapID = 9, name = "Azeroth", mapType = 1 }, { mapID = 1, name = "Elwynn Forest", mapType = 3 }, { mapID = 2, name = "Nagrand", mapType = 3 },
+	{ mapID = 3, name = "Nagrand", mapType = 3 }, { mapID = 4, name = "Deep Cave", mapType = 5 } }
+for i = 1, 10 do env["MerchantItem" .. i], env["MerchantItem" .. i .. "ItemButton"] = newWidget("Frame"), newWidget("Button", nil, nil, i) end
+env.AuctionHouseTableCellItemDisplayMixin = { UpdateDisplay = function() end }
+world.stock, world.have, world.mounts, world.pets = {}, {}, {}, {}
 env.ChatFrame1.events.TIME_PLAYED_MSG = true
 
 ---------------------------------------------------------------------------------------------

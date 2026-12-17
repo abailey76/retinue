@@ -225,6 +225,7 @@ local function characterMenu(button, char)
 					"", function(text)
 						if strtrim(text):upper() ~= "FORGET" then return ns.Print("Nothing was deleted.") end
 						ns.db.chars[char.guid] = nil
+						ns.db.waypoints[char.guid] = nil
 						ns.Touch()
 					end)
 			end)

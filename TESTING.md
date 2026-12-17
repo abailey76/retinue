@@ -13,13 +13,41 @@ only been tested in a simulated client, so expect rough edges. Your reports are 
    `Interface/AddOns/Retinue/Retinue.toc`.
 4. Start the game and check that Retinue is ticked under **AddOns** on the character screen.
 
-Retinue is for Retail only. It's safe to run alongside Altoholic. They don't share any data.
+Retinue is for Retail only. It's safe to run alongside Altoholic and Pawn. They don't share any data.
 
 To see errors as they happen, type `/console scriptErrors 1` once.
 
+## New in 0.2
+
+These six are new. Selling junk, repairing and waypoints have worked in the game for one player; known
+items, the mail menu and tooltip position still need checking. Turn off any other addon that does the
+same job first (see [Using fewer addons](README.md#using-fewer-addons)), then open **Options** with
+`/ret options`.
+
+1. **Sell junk.** Turn it on and visit a merchant with a few grey items. Are only the grey ones sold? You
+   can get recent sales back from the Buyback tab.
+2. **Repair.** Set it to **Own gold** and visit a merchant who repairs. Does the amount in chat match? If
+   your guild pays for repairs, try **Guild first** as well. Then hold Shift while opening the merchant:
+   nothing should be sold or repaired.
+3. **Known items.** Visit a merchant who sells recipes, mounts or toys. Are the ones you have green, and
+   only those? Check another page of the list, then search the auction house and scroll.
+4. **Mail.** Click the arrow in the To box. Is every character you've logged in to listed? Pick one on
+   your realm and one on another realm. Does the game accept both names?
+5. **Tooltip position.** Try **Mouse, world** and **Mouse, all**. Point at people, creatures, items and
+   spells, in and out of combat. This one matters most: patch 12.0 limits what addons may do with
+   tooltips in combat. If you see errors, set it back to **Game's choice** and report them.
+6. **Waypoints.** Open the map, pick a spot north of you and type its coordinates with `/way`.
+   - Does the arrow point north, and stay on target as you turn and walk? Is the distance about right?
+   - Does the map pin appear on the same spot?
+   - Does it clear when you arrive?
+   - Place a pin on the map by hand. Does the arrow switch to it?
+   - Try a zone name, `/way paste` with a few lines, dragging the arrow, and its right-click menu.
+   - Go into a dungeon and back out, then `/reload`. Is the waypoint still there?
+
 ## What to try
 
-Even one item is useful. The first five matter most, because only the real game can confirm them.
+These cover the rest of Retinue. Even one item is useful. The first five matter most, because only the real
+game can confirm them.
 
 1. **It opens.** Type `/ret`. Does the window appear, and does each page on the left open?
 2. **Your character.** On Characters, are the level, item level, gold, rested XP and played time right?

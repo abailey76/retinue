@@ -503,18 +503,42 @@ view({
 	rows = function()
 		local o = ns.options
 		local function onOff(key) return o[key] and "|cff52b788On|r" or "|cff7f909bOff|r" end
-		return {
-			{ "Item counts in tooltips", onOff("tooltipCounts"), muted("Shows who has an item, and where"), click = toggle("tooltipCounts") },
-			{ "Recipe details in tooltips", onOff("tooltipRecipes"), muted("Shows who knows a recipe or can craft an item"), click = toggle("tooltipRecipes") },
-			{ "Login summary", onOff("loginAlerts"), muted("Lists expiring mail, vaults and cooldowns in chat"), click = toggle("loginAlerts") },
-			{ "Mail warning", o.mailDays .. (o.mailDays == 1 and " day" or " days"), muted("How close to expiry mail must be to warn you"), click = cycle("mailDays", { 1, 3, 5, 7, 14 }) },
-			{ "Minimap button", onOff("minimap"), muted("Drag the button to move it"), click = toggle("minimap", function() ns.UpdateMinimapButton() end) },
-			{ "Hidden characters", o.showHidden and "Shown" or "Hidden", muted("Right-click a character to hide it"), click = toggle("showHidden") },
-			{ "Window size", ("%d%%"):format(o.scale * 100), muted("Click to step through sizes"), click = cycle("scale", { 0.8, 0.9, 1, 1.1, 1.25 }, function() ns.UpdateScale() end) },
-			{ "Export characters", "Open", muted("Copy your characters to another account"), click = function() ns.ShowExport() end },
-			{ "Import characters", "Open", muted("Add characters from another account"), click = function() ns.ShowImport() end },
-			{ "Error report", "Open", muted("Details to paste into a bug report; no names included"), click = function() SlashCmdList.RETINUE("report") end },
+		local REPAIR = { off = "|cff7f909bOff|r", own = "|cff52b788Own gold|r", guild = "|cff52b788Guild first|r" }
+		local POSITION = { game = "Game's choice", world = "|cff52b788Mouse, world|r", all = "|cff52b788Mouse, all|r" }
+		local groups = {
+			{ "Tooltips", {
+				{ "Item counts", onOff("tooltipCounts"), muted("Shows who has an item, and where"), click = toggle("tooltipCounts") },
+				{ "Recipe details", onOff("tooltipRecipes"), muted("Shows who knows a recipe or can craft an item"), click = toggle("tooltipRecipes") },
+				{ "Position", POSITION[o.tooltipPosition], muted("Puts tooltips at the mouse, for the world or everything"), click = cycle("tooltipPosition", { "game", "world", "all" }) },
+			} },
+			{ "Merchants and mail", {
+				{ "Sell junk", onOff("autoSell"), muted("Sells grey items at a merchant; hold Shift to skip"), click = toggle("autoSell") },
+				{ "Repair", REPAIR[o.autoRepair], muted("Repairs at a merchant; hold Shift to skip"), click = cycle("autoRepair", { "off", "own", "guild" }) },
+				{ "Tint known items", onOff("knownItems"), muted("Green recipes, mounts, pets and toys you already have"), click = toggle("knownItems") },
+				{ "Mail to my characters", onOff("mailRecipients"), muted("Adds a menu of your characters to the To box"), click = toggle("mailRecipients") },
+				{ "Mail warning", o.mailDays .. (o.mailDays == 1 and " day" or " days"), muted("How close to expiry mail must be to warn you"), click = cycle("mailDays", { 1, 3, 5, 7, 14 }) },
+			} },
+			{ "Getting around", {
+				{ "Waypoints and arrow", onOff("waypoints"), muted("/way 45 63 adds one; right-click the arrow for more"), click = toggle("waypoints", function() ns.UpdateWaypoints() end) },
+			} },
+			{ "Retinue", {
+				{ "Login summary", onOff("loginAlerts"), muted("Lists expiring mail, vaults and cooldowns in chat"), click = toggle("loginAlerts") },
+				{ "Minimap button", onOff("minimap"), muted("Drag the button to move it"), click = toggle("minimap", function() ns.UpdateMinimapButton() end) },
+				{ "Hidden characters", o.showHidden and "Shown" or "Hidden", muted("Right-click a character to hide it"), click = toggle("showHidden") },
+				{ "Window size", ("%d%%"):format(o.scale * 100), muted("Click to step through sizes"), click = cycle("scale", { 0.8, 0.9, 1, 1.1, 1.25 }, function() ns.UpdateScale() end) },
+				{ "Export characters", "Open", muted("Copy your characters to another account"), click = function() ns.ShowExport() end },
+				{ "Import characters", "Open", muted("Add characters from another account"), click = function() ns.ShowImport() end },
+				{ "Error report", "Open", muted("Details to paste into a bug report; no names included"), click = function() SlashCmdList.RETINUE("report") end },
+			} },
 		}
+		local rows = {}
+		for order, group in ipairs(groups) do
+			for _, row in ipairs(group[2]) do
+				row.section = { group[1], order }
+				rows[#rows + 1] = row
+			end
+		end
+		return rows
 	end,
 	footer = function() return "Retinue " .. ns.version end,
 })

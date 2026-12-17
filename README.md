@@ -1,8 +1,9 @@
 # Retinue: all your World of Warcraft characters in one window
 
 Retinue remembers what each of your characters has and is doing, so you can look it up without
-logging in to them. It does the job Altoholic does, as a single small addon: seven Lua files, no
-libraries, no network use. It's for Retail only.
+logging in to them. It does the job Altoholic does, and adds a few everyday conveniences so you need
+fewer addons overall. It's one small addon: nine Lua files, no libraries, no network use. It's for
+Retail only.
 
 **This is an early test build.** It loads and records characters in the game, but most features have only
 been tested in a simulation. See [TESTING.md](TESTING.md)
@@ -40,6 +41,70 @@ for how to install it and what to check.
   only this realm. The filter applies to tooltips as well.
 - **More than one account.** Export your characters as text and import them on another account.
 
+### Helpers
+
+New in 0.2. Each has its own switch under **Options**, and you can use any of them without the others.
+
+| Helper | What it does | At first |
+|---|---|---|
+| **Sell junk** | Sells your grey items when you open a merchant | Off |
+| **Repair** | Repairs your gear at a merchant, with your own gold or the guild bank's first. If the guild bank can't pay, you do | Off |
+| **Tint known items** | Colors recipes, mounts, pets and toys you already have green, at merchants and in auction house search results | On |
+| **Mail to my characters** | Adds a menu of your characters beside the To box. It fills in the name; you still send the mail | On |
+| **Tooltip position** | Shows tooltips at the mouse, for things in the world or for everything | Game's choice |
+| **Waypoints** | `/way` adds a place to go, and an arrow shows the direction and distance | On |
+
+Hold **Shift** while opening a merchant to skip selling and repairing that time.
+
+### Waypoints
+
+Type `/way 45.2 63.1` for the zone you're in, or add a zone and a title: `/way Elwynn Forest 45.2 63.1 Old
+mine`. `#1234` works as a zone too, if you know the map's number.
+
+- **The arrow** turns towards the waypoint and goes from red to green as you face it. Drag it to move it.
+  Right-click it to switch waypoint, remove one, or paste a list.
+- **Arriving** within 10 yards removes the waypoint, and the arrow moves on to the nearest one left.
+- **The game's own map pin** follows the current waypoint. It works the other way too: place a pin on the
+  map, or let another addon place one, and the arrow points to it.
+- **Each character has its own list**, and it's kept between sessions.
+
+If a zone name is shared, such as Nagrand, Retinue picks the one you're in, or the newest. Check the zone's
+coordinates on the map, or use its `#` number to be sure.
+
+## Using fewer addons
+
+Retinue aims to replace several small addons with one. Turn the old addon off, check that you don't miss
+anything, and only then delete it. Don't run two addons that do the same job: both would try to sell,
+repair or move the tooltip.
+
+**Ready to try in 0.2**
+
+| Addon | What Retinue covers | What you'd give up |
+|---|---|---|
+| **Altoholic** | Characters, items, professions and the rest of the list above | See [Known limitations](#known-limitations) |
+| **Leatrix Plus** | Selling junk and repairing | Everything else it does |
+| **TipTac** | Tooltips at the mouse | Its look, colors and extra lines |
+| **Postal** | Picking your own characters as recipients. The game's own **Open All Mail** button does the rest | Its other mail tools |
+| **AlreadyKnown** | Tinting known items | Choosing the color |
+| **TomTom** | `/way`, pasted lists, the arrow and one map pin | Icons for every waypoint at once, arrival time, the coordinates display, and other addons that send waypoints straight to TomTom |
+
+**Planned, not built yet**
+
+| Version | Feature | Could replace |
+|---|---|---|
+| 0.3 | Reputation gained each day | SexyReputation |
+| 0.4 | Alerts for rares and treasures near you, without a full database | RareScanner |
+| 0.4 | A map of gathering nodes you've found, without downloaded data | GatherMate2 |
+| 0.4 | A simple error log | BugSack and BugGrabber |
+| Undecided | Selected small features | Plumber |
+| Undecided | Auction prices in tooltips | Part of Auctionator |
+
+Plans can change, and later versions depend on what the game allows addons to do.
+
+**Not planned: gear upgrade advice.** Retinue shows item levels but doesn't score gear, mark upgrades or
+use stat weights. Use [Pawn](https://www.curseforge.com/wow/addons/pawn) for that; the two are meant to
+run side by side.
+
 ## Using it
 
 Open the window with `/ret`, the minimap button, the addon menu by the minimap or a key you
@@ -52,6 +117,8 @@ set under **Options → Keybindings → AddOns**. Right-click a character to gro
 | `/ret options` | Opens the options |
 | `/ret alerts` | Repeats the login summary |
 | `/ret export`, `/ret import` | Moves characters between accounts |
+| `/way 45 63` | Adds a waypoint. Also `/way paste`, `/way list` and `/way clear` |
+| `/ret way 45 63` | The same, for when TomTom is installed and has `/way` |
 | `/ret report` | Shows an error report for a bug report |
 
 The game only tells an addon about the character you're playing, and about some places only while
@@ -61,10 +128,13 @@ list and profession windows to record those.
 ## How it's built
 
 There is one idea: collectors write records, views read them, and nothing else passes between them.
+The helpers stand apart. They act on the game, and never write to the records. Waypoints keep their own list.
 
 ```
 game events → Collect.lua → RetinueDB → Query.lua → Views.lua → Window.lua
                                                   → Tooltip.lua
+
+game windows, map → Helpers.lua, Waypoints.lua
 ```
 
 | File | Job |
@@ -76,14 +146,18 @@ game events → Collect.lua → RetinueDB → Query.lua → Views.lua → Window
 | `Views.lua` | Describes each page as columns and rows |
 | `Window.lua` | Draws, searches and sorts any page |
 | `Tooltip.lua` | Adds lines to item tooltips |
+| `Helpers.lua` | Merchants, mail recipients, known items and tooltip position |
+| `Waypoints.lua` | `/way`, the list of waypoints and the arrow |
 
 - **To track something new**, add a collector to `Collect.lua`, its fields to the schema in
   `Share.lua`, and a page to `Views.lua`. Search, sorting, filters and export then work on it.
+- **To add a helper**, put it in `Helpers.lua` inside `ns.Guard`, give it a setting in `Core.lua` and a row
+  under Options in `Views.lua`. If it spends, sells or moves something, it starts switched off.
 - **Collection is light.** Events only mark a collector as due. Each runs once, a moment later, and
   never in combat.
 - **Pages stay readable.** A cell holds one thing, and anything longer goes in rows that open underneath.
 - **Problems stay contained.** If a patch breaks one collector, the others carry on and `/ret report`
-  names the broken one.
+  names the broken one. Helpers work the same way.
 
 ## Tests
 
@@ -106,6 +180,11 @@ the simulation assumes, which is what [TESTING.md](TESTING.md) is for.
 - **Mostly untested in the game.** See [TESTING.md](TESTING.md).
 - **Compared with Altoholic, it leaves out** achievements, mounts and pets, the guild member list, the
   calendar, and automatic syncing between accounts.
+- **Some known items aren't tinted.** Gear isn't, even if you've collected its look. The check is for the
+  character you're playing.
+- **A pet counts as known once you have one**, though you can keep up to three of most.
+- **The arrow needs open ground.** The game doesn't tell addons where you are in dungeons and raids, so it
+  can't point the way there, or to another continent.
 - **English only.** Names that come from the game appear in your language; Retinue's own text doesn't.
 - **Bid times are upper limits.** The game only gives a range for auctions you've bid on.
 - **Rested XP is an estimate** based on the normal rates, so it's off for anything that changes them.

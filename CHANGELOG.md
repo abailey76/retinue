@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.2.0 (test build)
+
+The first step towards replacing several small addons with one. Selling junk, repairing and waypoints have
+been tried in the game; the other new features have mostly been tested in a simulated client.
+
+- **Sell junk** when you open a merchant. Off until you turn it on.
+- **Repair** at merchants, with your own gold or the guild bank's first. Off until you turn it on.
+- Hold Shift while opening a merchant to skip both.
+- **Known items** are tinted green at merchants and in auction house search results: recipes, mounts,
+  pets and toys.
+- **A menu of your characters** beside the To box when you send mail.
+- **Tooltip position**: at the mouse, for things in the world or for everything.
+- **Waypoints**: `/way`, pasted lists, and an arrow with the distance. The current one is also the game's
+  own map pin, and the arrow follows pins you place on the map.
+- Options are grouped under headings, and each new feature has its own switch.
+- `/ret report` includes any errors from the new features.
+- The README now covers which addons Retinue can replace, what's planned, and what isn't. Gear upgrade
+  advice isn't planned; use Pawn for that.
+
 ## 0.1.0 (test build)
 
 First version. It loads and records characters in the game on patch 12.1.7; most features have only

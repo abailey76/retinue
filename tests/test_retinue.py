@@ -27,6 +27,275 @@ def alt(c, guid="Player-1-0002", name="Borin", realm="Stormrage", cls="WARRIOR")
     return d
 
 
+# --- Helpers
+
+def merchant(c, shift=False, **world):
+    """Opens a merchant and returns what the addon did there."""
+    for key, value in world.items():
+        c.world[key] = value
+    c.world.shift = shift
+    c.do("W.calls = {}")
+    c.w.Fire("MERCHANT_SHOW")
+    c.w.Advance(3)
+    c.w.Fire("MERCHANT_CLOSED")
+    return list(c.w.calls.values())
+
+
+def test_helpers_that_act_for_you_start_off(client):
+    o = client.ns.options
+    assert (o.autoSell, o.autoRepair, o.tooltipPosition) == (False, "off", "game")
+    assert merchant(client, junk=5, damage=900) == []
+
+
+def test_sells_junk_then_repairs(client):
+    client.do("ns.options.autoSell, ns.options.autoRepair = true, 'own'")
+    # The 500 from the junk is what makes the repair affordable.
+    assert merchant(client, junk=5, damage=900, money=450) == ["sell", "repair own"]
+    assert client.world.money == 50
+    assert "Selling 5 junk items" in client.w.chat[1]
+    assert merchant(client, junk=5, damage=40, shift=True) == []
+    assert merchant(client, junk=0, damage=99999) == []
+    assert "can't afford" in client.w.chat[len(client.w.chat)]
+    assert merchant(client, damage=0) == []
+    assert merchant(client, damage=10, noRepair=True) == []
+
+
+def test_guild_repairs_fall_back_to_your_gold(client):
+    client.do("ns.options.autoRepair = 'guild'")
+    assert merchant(client, damage=100, guildRepair=-1) == ["repair guild"]
+    assert "from the guild bank" in client.w.chat[len(client.w.chat)]
+    assert merchant(client, damage=100, guildRepair=100) == ["repair guild"]
+    assert merchant(client, damage=100, guildRepair=99) == ["repair own"]
+    assert merchant(client, damage=100, guildRepair=-1, guildBankEmpty=True) == ["repair guild", "repair own"]
+    client.world.guildRepair = None
+    assert merchant(client, damage=100) == ["repair own"]
+
+
+def test_walking_away_cancels_the_repair(client):
+    client.do("ns.options.autoRepair = 'own' world.damage = 100 W.calls = {}")
+    client.w.Fire("MERCHANT_SHOW")
+    client.w.Fire("MERCHANT_CLOSED")
+    client.w.Advance(3)
+    assert len(client.w.calls) == 0
+
+
+def test_mail_menu_fills_in_the_right_address(client):
+    d = alt(client, name="Zed").login()
+    d = alt(d, guid="Player-2-0003", name="Cara", realm="Azjol-Nerub").login()
+    d = alt(d, guid="Player-2-0004", name="Dorn", realm="Azjol-Nerub").login()
+    d.do("db.chars.gone = { name = 'Import', realm = 'Azjol-Nerub', from = 'Other' }")
+    d.w.Fire("MAIL_SHOW")
+    d.do("local b = W.env.SendMailNameEditBox.children[1] b.scripts.OnClick(b)")
+    names = [m.text for m in d.w.menu.values()]
+    assert len(names) == 4 and "Cara" in names[1] and "Aldra" in names[2] and "Zed" in names[3]
+    d.w.menu[2].run()
+    assert d.eval("W.env.SendMailNameEditBox.text") == "Cara"
+    d.w.menu[3].run()
+    assert d.eval("W.env.SendMailNameEditBox.text") == "Aldra-Stormrage"
+    # From the other realm, the hyphen comes out of the realm name, as the game expects.
+    e = alt(d, guid="Player-1-0001", name="Aldra").login()
+    e.w.Fire("MAIL_SHOW")
+    e.do("local b = W.env.SendMailNameEditBox.children[1] b.scripts.OnClick(b) for _, m in ipairs(W.menu) do if m.text:find('Dorn') then m.run() end end")
+    assert e.eval("W.env.SendMailNameEditBox.text") == "Dorn-AzjolNerub"
+    e.do("ns.options.mailRecipients = false")
+    e.w.Fire("MAIL_SHOW")
+    assert not e.eval("W.env.SendMailNameEditBox.children[1].shown")
+    assert d.problems() == e.problems() == ({}, {})
+
+
+def test_known_items_are_tinted(client):
+    client.do("""
+        world.stock = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 }
+        world.mounts = { [2] = 20, [3] = 30 } world.pets = { [4] = 40, [5] = 50 } world.secret = "hidden"
+        world.have = { [1] = "spell", [20] = "mount", pet40 = true, [6] = "toy", [11] = "spell" }
+        W.env.MerchantFrame_UpdateMerchantInfo()""")
+    assert list(client.w.tints.values()) == [1, 2, 4, 6]
+    client.do("W.env.MerchantFrame.page = 2 W.env.MerchantFrame_UpdateMerchantInfo()")
+    assert list(client.w.tints.values()) == [1]
+    client.do("ns.options.knownItems = false W.env.MerchantFrame_UpdateMerchantInfo()")
+    assert len(client.w.tints) == 0
+
+
+def test_auction_rows_are_tinted_and_cleared(client):
+    client.do("world.have = { [1] = 'toy', pet40 = true }")
+    client.w.Fire("ADDON_LOADED", "Blizzard_AuctionHouseUI")
+    client.do("cell = { Icon = W.env.CreateFrame('Frame') }")
+    for key, green in (("itemID = 1", True), ("itemID = 2", False), ("itemID = 9, battlePetSpeciesID = 40", True), ("itemID = 1, battlePetSpeciesID = 41", False)):
+        client.do("W.env.AuctionHouseTableCellItemDisplayMixin.UpdateDisplay(cell, { %s })" % key)
+        assert (client.eval("cell.Icon.vertex[1]") == 0) is green
+
+
+@pytest.mark.parametrize("where, world, button", [
+    ("game", "ANCHOR_NONE", "ANCHOR_NONE"), ("world", "ANCHOR_CURSOR_RIGHT", "ANCHOR_NONE"), ("all", "ANCHOR_CURSOR_RIGHT", "ANCHOR_CURSOR_RIGHT")])
+def test_tooltip_position(client, where, world, button):
+    client.ns.options.tooltipPosition = where
+    anchor = "(function(p) W.env.GameTooltip_SetDefaultAnchor(W.env.GameTooltip, p) return W.env.GameTooltip.anchor end)"
+    assert client.eval(anchor + "(W.env.UIParent)") == world
+    assert client.eval(anchor + "(W.env.Minimap)") == button
+
+
+def walk(c, north, west, facing=0):
+    """Moves the player, and returns the arrow's rotation (None if hidden) and its two lines of text."""
+    c.do(f"world.at, world.facing = {{ {north}, {west} }}, {facing}")
+    return look(c)
+
+
+def look(c):
+    c.do("local d = W.env.RetinueArrow.parent if d.shown then d.scripts.OnUpdate(d, 1) end")
+    if not c.eval("W.env.RetinueArrow.parent.shown"):
+        return None
+    texts = [w.text for w in c.env.RetinueArrow.children.values() if w.kind == "FontString"]
+    pointer = c.env.RetinueArrow.pointer
+    return (round(pointer.rotation, 2) if pointer.shown else None, *texts)
+
+
+def slash(c, text):
+    c.env.SlashCmdList.RETINUEWAY(text)
+    return c.w.chat[len(c.w.chat)]
+
+
+def test_arrow_points_the_right_way(client):
+    # The player is in the middle of the zone. Map y grows southwards and x grows eastwards.
+    slash(client, "50 10 North")
+    assert look(client) == (0, "North", "400 yards")
+    slash(client, "10 50 West")
+    assert look(client) == (1.57, "West", "400 yards")   # a quarter turn left
+    assert walk(client, 4500, 4500, facing=1.5708) == (0, "West", "400 yards")   # now facing it
+    slash(client, "90 50 East")
+    assert walk(client, 4500, 4500) == (-1.57, "East", "400 yards")
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("45.2 63.1", (1, 45.2, 63.1, None)), ("45.2, 63.1 A title", (1, 45.2, 63.1, "A title")), ("45.2,63.1", (1, 45.2, 63.1, None)),
+    ("45,2 63,1", (1, 45.2, 63.1, None)), ("elwynn forest 45 63 Old Man 3", (1, 45, 63, "Old Man 3")), ("elwynn 45 63", (1, 45, 63, None)),
+    ("#4 45 63 Boss", (4, 45, 63, "Boss")), ("/way #2 1 2", (2, 1, 2, None)), ("Nagrand 45 63", (3, 45, 63, None))])
+def test_way_reads_what_people_type(client, text, expected):
+    assert slash(client, text).startswith("|cff2e8a7eRetinue|r Going to")
+    p = client.ns.db.waypoints["Player-1-0001"][1]
+    assert (p.map, round(p.x * 100, 4), round(p.y * 100, 4), p.title) == expected
+
+
+def test_a_shared_zone_name_means_the_one_you_are_in(client):
+    client.world.map = 2
+    slash(client, "Nagrand 45 63")
+    assert client.ns.db.waypoints["Player-1-0001"][1].map == 2
+
+
+@pytest.mark.parametrize("text", ["hello", "45", "145 20", "Atlantis 45 63", "#77 45 63", "Azeroth 45 63"])
+def test_way_explains_what_it_cannot_read(client, text):
+    reply = slash(client, text)
+    assert "Type it like this" in reply or "no zone called" in reply
+    assert look(client) is None
+
+
+def test_arriving_moves_on_to_the_nearest(client):
+    for spot in ("50 10 Far", "50 45 Near", "Nagrand 50 50 Elsewhere", "50 60 First"):
+        slash(client, spot)
+    assert look(client)[1] == "First" and client.world.pin.position.y == 0.6
+    walk(client, 4405, 4500)
+    assert "Arrived at First" in client.w.chat[len(client.w.chat)]
+    assert look(client)[1] == "Near" and client.world.pin.position.y == 0.45
+    walk(client, 4550, 4500)
+    walk(client, 4900, 4500)
+    # The last one is on another continent, so there's no direction to show.
+    assert look(client) == (None, "Elsewhere", "Nagrand")
+    slash(client, "clear")
+    assert look(client) is None and client.world.pin is None
+
+
+def test_dungeons_hide_the_arrow(client):
+    slash(client, "50 10")
+    client.do("world.at, world.facing = nil, nil")
+    assert look(client) == (None, "Elwynn Forest", "Not reachable from here")
+
+
+def test_arrow_follows_the_games_own_pin(client):
+    pin = "W.env.C_Map.SetUserWaypoint(W.env.UiMapPoint.CreateFromCoordinates(1, 0.5, %s))"
+    client.do(pin % 0.1)
+    assert look(client) == (0, "Map pin", "400 yards")
+    client.do(pin % 0.3)   # moved, not added
+    assert look(client) == (0, "Map pin", "200 yards") and len(client.ns.db.waypoints["Player-1-0001"]) == 1
+    # A loading screen that loses the pin doesn't lose the waypoint...
+    client.do("W.env.C_Map.ClearUserWaypoint()")
+    assert look(client)[1] == "Map pin"
+    client.w.Fire("PLAYER_ENTERING_WORLD")
+    assert client.world.pin is not None
+    # ...but removing it on the map does.
+    client.do("W.env.WorldMapFrame.shown = true W.env.C_Map.ClearUserWaypoint()")
+    assert look(client) is None
+
+
+def test_a_tracked_quest_is_left_alone(client):
+    client.world.tracking = "quest"
+    slash(client, "50 10")
+    assert client.world.tracking == "quest" and client.world.pin is not None
+
+
+def test_places_without_a_game_pin_still_get_an_arrow(client):
+    slash(client, "#4 50 10 Inside")
+    assert client.world.pin is None and look(client)[1] == "Inside"
+
+
+def test_pasting_a_list(client):
+    client.ns.Way("paste")
+    client.do("local d = W.env.RetinueDialog d.box:SetText('/way 50 10 A\\n\\nway nonsense\\r\\n50 40 B\\n') d.accept.scripts.OnClick()")
+    assert "Added 2 waypoints. 1 lines" in client.w.chat[len(client.w.chat)]
+    assert look(client)[1] == "B"
+
+
+def test_arrow_menu(client):
+    slash(client, "50 10 A")
+    slash(client, "50 90 B")
+    client.do("W.env.RetinueArrow.scripts.OnClick(W.env.RetinueArrow)")
+    menu = {m.text: m.run for m in client.w.menu.values()}
+    menu["A (Elwynn Forest, 50.0, 10.0)"]()
+    assert look(client)[1] == "A"
+    menu["Remove this one"]()
+    assert look(client)[1] == "B"
+    menu["Remove all"]()
+    assert look(client) is None
+
+
+def test_waypoints_are_kept_per_character(client):
+    slash(client, "50 10 Mine")
+    d = alt(client).login()
+    assert look(d) is None
+    e = alt(d, guid="Player-1-0001", name="Aldra").login()
+    assert look(e)[1] == "Mine"
+    e.do("ns.options.waypoints = false ns.UpdateWaypoints()")
+    assert look(e) is None and "switched off" in slash(e, "50 50")
+    e.do("ns.options.waypoints = true ns.UpdateWaypoints()")
+    assert look(e)[1] == "Mine"
+    assert "Mine" not in e.ns.Export()
+    assert d.problems() == e.problems() == ({}, {})
+
+
+def test_tomtom_keeps_its_command():
+    c = Client()
+    c.world.tomtom = True
+    c.login()
+    assert c.env.SlashCmdList.RETINUEWAY is None
+    c.env.SlashCmdList.RETINUE("way 50 10 Both")
+    assert look(c)[1] == "Both"
+
+
+def test_a_broken_helper_is_reported_and_contained():
+    c = Client().login()
+    c.do("ns.options.autoSell, ns.options.autoRepair = true, 'own' world.junk = 'boom' world.damage = 10")
+    c.w.Fire("MERCHANT_SHOW")
+    c.w.Advance(2)
+    assert "repair own" in list(c.w.calls.values())   # the next helper still ran
+    assert "\njunk: " in c.ns.Report()
+
+
+def test_options_step_through_their_choices(client):
+    for label, key, values in (("Repair", "autoRepair", ["own", "guild", "off"]), ("Position", "tooltipPosition", ["world", "all", "game"])):
+        for value in values:
+            client.ns.Open("options", "")
+            client.do("local rows = ns.VisibleRows() for _, r in ipairs(rows) do if r[1] == '%s' then r.click() end end" % label)
+            assert client.ns.options[key] == value
+
+
 # --- What gets recorded
 
 def test_login_records_the_character(client):

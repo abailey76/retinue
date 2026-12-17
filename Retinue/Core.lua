@@ -5,6 +5,8 @@
 --
 --   game events -> Collect.lua -> RetinueDB -> Query.lua -> Views.lua -> Window.lua
 --                                                        -> Tooltip.lua
+--
+-- Helpers.lua and Waypoints.lua stand apart: switchable conveniences that act on the game.
 local ADDON, ns = ...
 
 ns.version = C_AddOns.GetAddOnMetadata(ADDON, "Version") or "dev"
@@ -24,6 +26,14 @@ local DEFAULTS = {
 	scale = 1,
 	scope = "all",          -- "all", "realm" or "group:<name>"
 	showHidden = false,
+	-- Helpers. Those that act for you start off.
+	autoSell = false,
+	autoRepair = "off",         -- "off", "own" or "guild" (guild bank first)
+	mailRecipients = true,
+	knownItems = true,
+	tooltipPosition = "game",   -- "game", "world" or "all" (at the mouse)
+	waypoints = true,
+	arrowX = 0, arrowY = 200,   -- from the middle of the screen
 }
 
 ---------------------------------------------------------------------------------------------
@@ -149,7 +159,7 @@ local function openDatabase()
 	local db = RetinueDB or {}
 	RetinueDB = db
 	db.version = 1
-	for _, key in ipairs({ "options", "chars", "banks", "items", "recipes", "catalog", "currencies", "factions" }) do
+	for _, key in ipairs({ "options", "chars", "banks", "items", "recipes", "catalog", "currencies", "factions", "waypoints" }) do
 		db[key] = db[key] or {}
 	end
 	for key, value in pairs(DEFAULTS) do
@@ -182,6 +192,7 @@ local function openCharacter()
 	end
 	RequestRaidInfo()
 	if ns.RequestPlayed then ns.RequestPlayed() end
+	ns.StartWaypoints()
 	C_Timer.After(6, function() if ns.options.loginAlerts then ns.PrintAlerts() end end)
 end
 
@@ -222,8 +233,13 @@ function ns.Report()
 	for _, name in ipairs(order) do
 		lines[#lines + 1] = ("%s: %s"):format(name, ns.errors[name] or (ran[name] and "ok" or "not run since login"))
 	end
-	for _, name in ipairs({ "tooltip", "export" }) do   -- these only report when they go wrong
-		if ns.errors[name] then lines[#lines + 1] = ("%s: %s"):format(name, ns.errors[name]) end
+	local quiet, seen = { "tooltip", "export" }, {}   -- these only report when they go wrong
+	for _, name in ipairs(ns.helpers) do quiet[#quiet + 1] = name end
+	for _, name in ipairs(quiet) do
+		if ns.errors[name] and not seen[name] then
+			seen[name] = true
+			lines[#lines + 1] = ("%s: %s"):format(name, ns.errors[name])
+		end
 	end
 	return table.concat(lines, "\n")
 end
@@ -235,15 +251,18 @@ local COMMANDS = {
 	options = function() ns.Open("options") end,
 	alerts = function() ns.PrintAlerts(true) end,
 	help = function()
-		ns.Print("/ret opens the window, /ret <words> searches items. Also: options, alerts, export, import, report.")
+		ns.Print("/ret opens the window, /ret <words> searches items, /way 45 63 sets a waypoint. Also: options, alerts, export, import, report.")
 	end,
 }
 
 SLASH_RETINUE1, SLASH_RETINUE2 = "/retinue", "/ret"
 SlashCmdList.RETINUE = function(text)
 	text = strtrim(text or "")
+	local place = text:match("^[Ww][Aa][Yy]%f[^%w](.*)")
 	if text == "" then
 		ns.Toggle()
+	elseif place then
+		ns.Way(place)
 	elseif COMMANDS[text:lower()] then
 		COMMANDS[text:lower()]()
 	else
