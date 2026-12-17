@@ -1,0 +1,65 @@
+name: Bug report
+description: Something in Retinue didn't work or behaved unexpectedly.
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report this. Please leave out anything you'd rather keep
+        private, such as character names in screenshots.
+
+  - type: dropdown
+    id: game
+    attributes:
+      label: Game version
+      multiple: true
+      options:
+        - Retail
+        - WoW Forever
+        - Classic (progression)
+        - Classic Era
+        - Anniversary
+        - Titan Reforged
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: What were you doing?
+      description: The steps that led to the problem, in order.
+      placeholder: |
+        1. Opened the bank on one character
+        2. Logged in to another
+        3. Searched Items for "linen"
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened?
+      description: Include any error message exactly as it appeared.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect to happen?
+
+  - type: textarea
+    id: report
+    attributes:
+      label: Error report
+      description: Type `/ret report` in the game, copy the text and paste it here. It holds no character, realm or guild names.
+      render: text
+    validations:
+      required: true
+
+  - type: input
+    id: addons
+    attributes:
+      label: Other addons
+      description: Does it still happen with every other addon turned off? If not, which one causes it?

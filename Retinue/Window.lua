@@ -1,0 +1,544 @@
+-- Window: one frame that can draw any view. It knows about rows and columns, not about WoW data.
+local _, ns = ...
+
+local WIDTH, HEIGHT, SIDEBAR, ROW = 960, 560, 150, 22
+local PAD = 12
+
+local INK, INK_RAISED, PAGE, STRIPE = { 0.07, 0.10, 0.13 }, { 0.16, 0.23, 0.28 }, { 0.10, 0.14, 0.17 }, { 0.12, 0.17, 0.20 }
+
+-- Each game version has its own accent, the same ones Satchel uses.
+local function accent()
+	local interface = select(4, GetBuildInfo())
+	if interface >= 100000 then return 0.16, 0.44, 0.75 end                          -- Retail: blue
+	if interface >= 16000 and interface < 17000 then return 0.64, 0.25, 0.66 end     -- Forever: magenta
+	if interface < 20000 then return 0.37, 0.33, 0.74 end                            -- Classic Era: violet
+	if interface < 30000 then return 0.12, 0.54, 0.65 end                            -- Anniversary: sea blue
+	if interface >= 38000 and interface < 40000 then return 0.36, 0.43, 0.49 end     -- Titan Reforged: slate
+	return 0.76, 0.20, 0.25                                                          -- Classic: crimson
+end
+
+local window, dialog
+local current, mode, searches = "characters", {}, {}
+local sorts = {}   -- "view:mode" -> { column, descending }
+
+local function fill(parent, color, layer)
+	local texture = parent:CreateTexture(nil, layer or "BACKGROUND")
+	texture:SetColorTexture(color[1], color[2], color[3], color[4] or 1)
+	return texture
+end
+
+local function label(parent, font, justify)
+	local text = parent:CreateFontString(nil, "ARTWORK", font or "GameFontHighlightSmall")
+	text:SetJustifyH(justify or "LEFT")
+	text:SetWordWrap(false)
+	return text
+end
+
+local function textButton(parent, width, justify, onClick)
+	local button = CreateFrame("Button", nil, parent)
+	button:SetSize(width, 22)
+	button.text = label(button, "GameFontHighlightSmall", justify)
+	button.text:SetPoint("LEFT", 6, 0)
+	button.text:SetPoint("RIGHT", -4, 0)
+	fill(button, { 1, 1, 1, 0.06 }, "HIGHLIGHT"):SetAllPoints()
+	button:SetScript("OnClick", onClick)
+	return button
+end
+
+---------------------------------------------------------------------------------------------
+-- Rows: view -> filter -> sort
+
+local function active()
+	local v = ns.views[current]
+	local m = v.modes and v.modes[mode[current] or 1] or {}
+	return v, {
+		columns = m.columns or v.columns, rows = m.rows or v.rows, footer = v.footer,
+		sort = m.sort or v.sort, descending = v.descending, id = current .. ":" .. (mode[current] or 1),
+	}
+end
+
+local buildRows = ns.Cached(function(id)
+	local _, page = active()
+	local rows = page.rows()
+	for _, row in ipairs(rows) do   -- searchable text, without colours and pictures
+		local parts = { row.find }
+		for _, cell in ipairs(row) do
+			parts[#parts + 1] = type(cell) == "table" and (cell.find or cell[1]) or cell
+		end
+		row.search = table.concat(parts, " "):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T.-|t", ""):lower()
+	end
+	return rows
+end)
+
+local function sortKey(row, column)
+	local cell = row[column]
+	if type(cell) == "table" then cell = cell[2] end
+	if type(cell) == "string" then
+		return cell:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):lower()
+	end
+	return cell or 0
+end
+
+-- Every word must appear somewhere in the row.
+function ns.VisibleRows()
+	local _, page = active()
+	local words, rows = {}, {}
+	for word in (searches[current] or ""):lower():gmatch("%S+") do words[#words + 1] = word end
+	for _, row in ipairs(buildRows(page.id)) do
+		local matches = true
+		for _, word in ipairs(words) do matches = matches and row.search:find(word, 1, true) end
+		if matches then rows[#rows + 1] = row end
+	end
+	local sort = sorts[page.id] or { page.sort, page.descending }
+	if sort[1] then
+		local keys = {}
+		for i, row in ipairs(rows) do keys[row] = { (sortKey(row, sort[1])), (sortKey(row, 1)), i } end
+		table.sort(rows, function(a, b)
+			local x, y = keys[a], keys[b]
+			if x[1] ~= y[1] then
+				if sort[2] then return x[1] > y[1] end
+				return x[1] < y[1]
+			end
+			if x[2] ~= y[2] then return x[2] < y[2] end
+			return x[3] < y[3]
+		end)
+	end
+	return rows, page, sort
+end
+
+---------------------------------------------------------------------------------------------
+-- Drawing
+
+local function layoutColumns(columns)
+	local widths, fixed = {}, 0
+	for _, column in ipairs(columns) do fixed = fixed + column[2] end
+	for i, column in ipairs(columns) do
+		widths[i] = column[2] > 0 and column[2] or WIDTH - SIDEBAR - PAD * 2 - 24 - fixed
+	end
+	return widths
+end
+
+local function placeCells(parent, cells, columns, indent)
+	local x = 0
+	for i, width in ipairs(layoutColumns(columns)) do
+		local inset = i == 1 and indent or 0
+		cells[i]:ClearAllPoints()
+		cells[i]:SetPoint("LEFT", parent, "LEFT", x + 6 + inset, 0)
+		cells[i]:SetWidth(width - 10 - inset)
+		cells[i]:SetJustifyH(columns[i][3] or "LEFT")
+		x = x + width
+	end
+end
+
+local function showTip(button)
+	local row = button.row
+	if not row or not (row.tip or row.link) then return end
+	GameTooltip:SetOwner(button, "ANCHOR_CURSOR_RIGHT", 16, 0)
+	if type(row.link) == "number" then
+		GameTooltip:SetItemByID(row.link)
+	elseif row.link then
+		GameTooltip:SetHyperlink(row.link)
+	end
+	if row.tip then row.tip(GameTooltip) end
+	GameTooltip:Show()
+end
+
+local function characterMenu(button, char)
+	MenuUtil.CreateContextMenu(button, function(_, root)
+		root:CreateTitle(char.name)
+		root:CreateButton("Set group...", function()
+			ns.Dialog("Group for " .. char.name, "Type a group name, such as Bankers. Leave it empty to remove the group.",
+				char.group or "", function(text)
+					text = strtrim((text:gsub("[|\n]", "")))
+					char.group = text ~= "" and text or nil
+					ns.Touch()
+				end)
+		end)
+		root:CreateButton(char.hidden and "Show" or "Hide", function()
+			char.hidden = not char.hidden or nil
+			ns.Touch()
+		end)
+		if char ~= ns.me then
+			root:CreateButton("Forget this character...", function()
+				ns.Dialog("Forget " .. char.name, "This deletes what Retinue has recorded. It comes back the next time you log in to the character. Type FORGET to confirm.",
+					"", function(text)
+						if strtrim(text):upper() ~= "FORGET" then return ns.Print("Nothing was deleted.") end
+						ns.db.chars[char.guid] = nil
+						ns.Touch()
+					end)
+			end)
+		end
+	end)
+end
+
+local function createRow(button)
+	button:SetHeight(ROW)
+	button.stripe = fill(button, STRIPE)
+	button.stripe:SetAllPoints()
+	fill(button, { 1, 1, 1, 0.06 }, "HIGHLIGHT"):SetAllPoints()
+	button.icon = button:CreateTexture(nil, "ARTWORK")
+	button.icon:SetSize(16, 16)
+	button.icon:SetPoint("LEFT", 6, 0)
+	button.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	button.cells = {}
+	button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	button:SetScript("OnEnter", showTip)
+	button:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	button:SetScript("OnClick", function(self, which)
+		local row = self.row
+		if which == "RightButton" then
+			if row.char then characterMenu(self, row.char) end
+		elseif row.click then
+			row.click()
+		elseif row.link and IsModifiedClick() then
+			local link = type(row.link) == "number" and select(2, C_Item.GetItemInfo(row.link)) or row.link
+			if type(link) == "string" then HandleModifiedItemClick(link) end
+		end
+	end)
+end
+
+local function drawRow(button, data)
+	if not button.cells then createRow(button) end
+	local row, columns = data.row, data.columns
+	button.row = row
+	button.stripe:SetShown(data.index % 2 == 0)
+	button.icon:SetShown(row.icon ~= nil)
+	if row.icon then button.icon:SetTexture(row.icon) end
+	for i = #button.cells + 1, #columns do button.cells[i] = label(button) end
+	for i, cell in ipairs(button.cells) do
+		local value = row[i]
+		cell:SetShown(i <= #columns)
+		cell:SetText(type(value) == "table" and value[1] or value or "")
+	end
+	if button.columns ~= columns or button.indented ~= (row.icon ~= nil) then
+		button.columns, button.indented = columns, row.icon ~= nil
+		placeCells(button, button.cells, columns, row.icon and 20 or 0)
+	end
+end
+
+local SCOPE_NAMES = { all = "All characters", realm = "This realm" }
+local function scopeName() return SCOPE_NAMES[ns.options.scope] or ns.options.scope:gsub("^group:", "") end
+
+local function redraw()
+	if not window or not window:IsShown() then return end
+	local rows, page, sort = ns.VisibleRows()
+	local v = ns.views[current]
+
+	window.title:SetText(v.title)
+	window.scope.text:SetText(scopeName() .. "  |cff7f909bv|r")
+	window.mode:SetShown(v.modes ~= nil)
+	if v.modes then window.mode.text:SetText(v.modes[mode[current] or 1][1] .. "  |cff7f909bv|r") end
+	window.footer:SetText(page.footer and page.footer(#rows) or "")
+	local position = 0
+	for _, button in ipairs(window.nav) do
+		local shown = not button.view.shown or button.view.shown()
+		button:SetShown(shown)
+		button.selected:SetShown(button.view == v)
+		button.bar:SetShown(button.view == v)
+		if shown then
+			button:SetPoint("TOPLEFT", 0, -50 - position * 28)
+			position = position + 1
+		end
+	end
+
+	for i = #window.headers + 1, #page.columns do
+		window.headers[i] = textButton(window.header, 50, "LEFT", function()
+			local _, now = active()
+			if not now.sort then return end
+			local old = sorts[now.id] or { now.sort, now.descending }
+			sorts[now.id] = { i, old[1] == i and not old[2] }
+			redraw()
+		end)
+	end
+	local x, widths = 0, layoutColumns(page.columns)
+	for i, header in ipairs(window.headers) do
+		local column = page.columns[i]
+		header:SetShown(column ~= nil)
+		if column then
+			header:ClearAllPoints()
+			header:SetPoint("LEFT", x, 0)
+			header:SetWidth(widths[i])
+			header.text:SetJustifyH(column[3] or "LEFT")
+			header.text:SetText("|cff" .. (sort[1] == i and "ffffff" or "9fb0ba") .. column[1] .. "|r")
+			x = x + widths[i]
+		end
+	end
+
+	local list = {}
+	for i, row in ipairs(rows) do list[i] = { row = row, columns = page.columns, index = i } end
+	window.list:SetDataProvider(CreateDataProvider(list), ScrollBoxConstants.RetainScrollPosition)
+	window.empty:SetShown(#rows == 0)
+	if #rows == 0 then
+		window.empty:SetText((searches[current] or "") ~= "" and "Nothing matches your search."
+			or "Nothing recorded yet. Log in to each character once, and open its bank, mailbox\nand profession windows to record those too.")
+	end
+end
+
+local redrawQueued
+function ns.Refresh()
+	if redrawQueued or not window or not window:IsShown() then return end
+	redrawQueued = true
+	C_Timer.After(0, function() redrawQueued = nil redraw() end)
+end
+
+---------------------------------------------------------------------------------------------
+-- Building the window, once, the first time it's opened
+
+local function select_(key)
+	current = key
+	window.search:SetText(searches[key] or "")
+	window.search.Instructions:SetText(ns.views[key].hint or "Search")
+	window.list:ScrollToBegin(true)
+	redraw()
+end
+
+local function scopeMenu(button)
+	MenuUtil.CreateContextMenu(button, function(_, root)
+		local function add(text, value)
+			root:CreateRadio(text, function() return ns.options.scope == value end, function()
+				ns.options.scope = value
+				ns.Touch()
+			end)
+		end
+		add("All characters", "all")
+		add("This realm", "realm")
+		for _, group in ipairs(ns.Groups()) do add(group, "group:" .. group) end
+	end)
+end
+
+local function modeMenu(button)
+	MenuUtil.CreateContextMenu(button, function(_, root)
+		for i, m in ipairs(ns.views[current].modes) do
+			root:CreateRadio(m[1], function() return (mode[current] or 1) == i end, function()
+				mode[current] = i
+				window.list:ScrollToBegin(true)
+				redraw()
+			end)
+		end
+	end)
+end
+
+-- A plain panel that can be dragged, closes with Escape and has a close button.
+local function panel(name, width, height)
+	local f = CreateFrame("Frame", name, UIParent)
+	f:SetSize(width, height)
+	f:SetPoint("CENTER")
+	f:SetFrameStrata("HIGH")
+	f:SetToplevel(true)
+	f:SetClampedToScreen(true)
+	f:EnableMouse(true)
+	f:SetMovable(true)
+	f:RegisterForDrag("LeftButton")
+	f:SetScript("OnDragStart", f.StartMoving)
+	f:SetScript("OnDragStop", f.StopMovingOrSizing)
+	f:Hide()
+	fill(f, PAGE):SetAllPoints()
+	local strip = f:CreateTexture(nil, "BORDER")
+	strip:SetColorTexture(accent())
+	strip:SetPoint("TOPLEFT")
+	strip:SetPoint("TOPRIGHT")
+	strip:SetHeight(3)
+	local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+	close:SetPoint("TOPRIGHT", -2, -5)
+	close:SetScript("OnClick", function() f:Hide() end)
+	f.title = label(f, "GameFontNormalLarge")
+	table.insert(UISpecialFrames, name)
+	return f
+end
+
+local function build()
+	window = panel("RetinueWindow", WIDTH, HEIGHT)
+	window:SetScale(ns.options.scale)
+
+	local side = fill(window, INK, "BORDER")
+	side:SetPoint("TOPLEFT", 0, -3)
+	side:SetPoint("BOTTOMLEFT")
+	side:SetWidth(SIDEBAR)
+	local brand = label(window, "GameFontHighlightLarge")
+	brand:SetPoint("TOPLEFT", 16, -18)
+	brand:SetText("Retinue")
+
+	window.nav = {}
+	for i, v in ipairs(ns.views) do
+		local button = textButton(window, SIDEBAR, "LEFT", function() select_(v.key) end)
+		button:SetHeight(28)
+		button.view = v
+		button.text:SetPoint("LEFT", 16, 0)
+		button.text:SetText(v.title)
+		button.selected = fill(button, INK_RAISED, "BORDER")
+		button.selected:SetAllPoints()
+		button.bar = button:CreateTexture(nil, "ARTWORK")
+		button.bar:SetColorTexture(accent())
+		button.bar:SetPoint("TOPLEFT")
+		button.bar:SetPoint("BOTTOMLEFT")
+		button.bar:SetWidth(3)
+		window.nav[i] = button
+	end
+
+	window.title:SetPoint("TOPLEFT", SIDEBAR + PAD + 6, -18)
+
+	window.search = CreateFrame("EditBox", nil, window, "SearchBoxTemplate")
+	window.search:SetSize(190, 22)
+	window.search:SetPoint("TOPRIGHT", -40, -14)
+	window.search:HookScript("OnTextChanged", function(self)
+		local text = self:GetText()
+		if text ~= (searches[current] or "") then
+			searches[current] = text
+			ns.Refresh()
+		end
+	end)
+	window.scope = textButton(window, 130, "RIGHT", scopeMenu)
+	window.scope:SetPoint("RIGHT", window.search, "LEFT", -12, 0)
+	window.mode = textButton(window, 140, "RIGHT", modeMenu)
+	window.mode:SetPoint("RIGHT", window.scope, "LEFT", -4, 0)
+
+	window.header = CreateFrame("Frame", nil, window)
+	window.header:SetPoint("TOPLEFT", SIDEBAR + PAD, -48)
+	window.header:SetPoint("TOPRIGHT", -PAD - 24, -48)
+	window.header:SetHeight(22)
+	window.headers = {}
+
+	window.list = CreateFrame("Frame", nil, window, "WowScrollBoxList")
+	window.list:SetPoint("TOPLEFT", SIDEBAR + PAD, -72)
+	window.list:SetPoint("BOTTOMRIGHT", -PAD - 24, 34)
+	local bar = CreateFrame("EventFrame", nil, window, "MinimalScrollBar")
+	bar:SetPoint("TOPLEFT", window.list, "TOPRIGHT", 10, 0)
+	bar:SetPoint("BOTTOMLEFT", window.list, "BOTTOMRIGHT", 10, 0)
+	local linear = CreateScrollBoxListLinearView()
+	linear:SetElementExtent(ROW)
+	linear:SetElementInitializer("Button", drawRow)
+	ScrollUtil.InitScrollBoxListWithScrollBar(window.list, bar, linear)
+
+	window.empty = label(window, "GameFontDisable", "CENTER")
+	window.empty:SetWordWrap(true)
+	window.empty:SetPoint("CENTER", window.list)
+	window.footer = label(window)
+	window.footer:SetPoint("BOTTOMLEFT", SIDEBAR + PAD + 6, 12)
+	window.footer:SetPoint("BOTTOMRIGHT", -PAD, 12)
+end
+
+function ns.Open(key, search)
+	if not ns.db then return end
+	if not window then build() end
+	if search then searches[key] = search end
+	window:Show()
+	select_(key or current)
+end
+
+function ns.Toggle()
+	if window and window:IsShown() then window:Hide() else ns.Open() end
+end
+
+function ns.UpdateScale()
+	if window then window:SetScale(ns.options.scale) end
+end
+
+---------------------------------------------------------------------------------------------
+-- One dialog for everything that needs text in or out
+
+function ns.Dialog(title, help, text, onAccept)
+	if not dialog then
+		dialog = panel("RetinueDialog", 480, 300)
+		dialog:SetFrameStrata("DIALOG")
+		dialog.title:SetPoint("TOPLEFT", 16, -16)
+		dialog.help = label(dialog)
+		dialog.help:SetWordWrap(true)
+		dialog.help:SetPoint("TOPLEFT", 16, -42)
+		dialog.help:SetPoint("TOPRIGHT", -16, -42)
+		local back = fill(dialog, INK, "BORDER")
+		back:SetPoint("TOPLEFT", 14, -100)
+		back:SetPoint("BOTTOMRIGHT", -14, 48)
+		local scroll = CreateFrame("ScrollFrame", nil, dialog)
+		scroll:SetPoint("TOPLEFT", 20, -106)
+		scroll:SetPoint("BOTTOMRIGHT", -20, 54)
+		scroll:EnableMouseWheel(true)
+		scroll:SetScript("OnMouseWheel", function(self, delta)
+			self:SetVerticalScroll(math.max(0, math.min(self:GetVerticalScrollRange(), self:GetVerticalScroll() - delta * 40)))
+		end)
+		local box = CreateFrame("EditBox", nil, scroll)
+		box:SetMultiLine(true)
+		box:SetAutoFocus(false)
+		box:SetMaxLetters(0)
+		box:SetFontObject("GameFontHighlightSmall")
+		box:SetWidth(440)
+		box:SetScript("OnEscapePressed", function() dialog:Hide() end)
+		scroll:SetScrollChild(box)
+		scroll:SetScript("OnMouseDown", function() box:SetFocus() end)
+		dialog.box = box
+		dialog.accept = CreateFrame("Button", nil, dialog, "UIPanelButtonTemplate")
+		dialog.accept:SetSize(110, 24)
+		dialog.accept:SetPoint("BOTTOMRIGHT", -14, 14)
+		dialog.accept:SetText("Accept")
+		dialog.accept:SetScript("OnClick", function()
+			dialog:Hide()
+			dialog.onAccept(dialog.box:GetText())
+		end)
+	end
+	dialog.onAccept = onAccept
+	dialog.title:SetText(title)
+	dialog.help:SetText(help)
+	dialog.accept:SetShown(onAccept ~= nil)
+	dialog:Show()
+	dialog.box:SetText(text)
+	dialog.box:SetFocus()
+	dialog.box:HighlightText()
+end
+
+---------------------------------------------------------------------------------------------
+-- Ways to open the window
+
+local minimapButton
+
+function ns.UpdateMinimapButton()
+	minimapButton:SetShown(ns.options.minimap)
+	local angle, radius = math.rad(ns.options.minimapAngle), Minimap:GetWidth() / 2 + 8
+	minimapButton:ClearAllPoints()
+	minimapButton:SetPoint("CENTER", Minimap, "CENTER", math.cos(angle) * radius, math.sin(angle) * radius)
+end
+
+function ns.CreateLaunchers()
+	local icon = "Interface\\Icons\\INV_Misc_GroupLooking"
+	local function tooltip(tip)
+		tip:AddLine("Retinue")
+		tip:AddLine(ns.views.characters.footer(), 1, 1, 1)
+		tip:AddLine("Click to open", 0.5, 0.56, 0.61)
+	end
+
+	minimapButton = CreateFrame("Button", "RetinueMinimapButton", Minimap)
+	minimapButton:SetSize(31, 31)
+	minimapButton:SetFrameStrata("MEDIUM")
+	minimapButton:SetFrameLevel(8)
+	minimapButton:RegisterForDrag("LeftButton")
+	local picture = minimapButton:CreateTexture(nil, "ARTWORK")
+	picture:SetTexture(icon)
+	picture:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	picture:SetSize(19, 19)
+	picture:SetPoint("CENTER")
+	local ring = minimapButton:CreateTexture(nil, "OVERLAY")
+	ring:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+	ring:SetSize(53, 53)
+	ring:SetPoint("TOPLEFT")
+	minimapButton:SetScript("OnClick", ns.Toggle)
+	minimapButton:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+		tooltip(GameTooltip)
+		GameTooltip:Show()
+	end)
+	minimapButton:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	minimapButton:SetScript("OnDragStart", function(self)
+		self:SetScript("OnUpdate", function()
+			local x, y = GetCursorPosition()
+			local scale, centerX, centerY = Minimap:GetEffectiveScale(), Minimap:GetCenter()
+			ns.options.minimapAngle = math.deg(math.atan2(y / scale - centerY, x / scale - centerX))
+			ns.UpdateMinimapButton()
+		end)
+	end)
+	minimapButton:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
+	ns.UpdateMinimapButton()
+
+	-- If another addon has loaded LibDataBroker, offer a button to bars such as Titan Panel.
+	local broker = LibStub and LibStub("LibDataBroker-1.1", true)
+	if broker then
+		broker:NewDataObject("Retinue", { type = "launcher", icon = icon, OnClick = ns.Toggle, OnTooltipShow = tooltip })
+	end
+end

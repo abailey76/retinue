@@ -1,0 +1,29 @@
+# Privacy
+
+Retinue sends nothing to anyone.
+
+- **No network.** The game doesn't let addons use the internet, and Retinue doesn't use the one
+  channel addons do have: it never sends addon messages or chat to other players. A test
+  (`test_no_network_or_addon_messages`) fails if that changes.
+- **Where your data is.** Everything is in one file the game writes on your computer:
+  `WTF/Account/<your account>/SavedVariables/Retinue.lua`. Deleting it while the game is closed
+  erases everything Retinue knows.
+- **What it records.** For each character you log in to: name, realm, guild, class, level, gold, time
+  played, location, items, gear, currencies, reputations, professions, quests, lockouts, weekly
+  progress, auctions, and mail (sender, subject, attachments and expiry, not the message text).
+  `Retinue/Share.lua` lists every field.
+
+## Exporting
+
+Export turns your characters into text for you to copy. It includes nearly everything above, so give
+it only to people you trust. Characters you've hidden, characters you imported, guild banks, the
+Warband bank and your group names are left out.
+
+Imported text is treated as untrusted: only known fields of the expected type are kept, formatting
+codes are removed, and it can never replace a character you've logged in to yourself.
+
+## Error reports
+
+`/ret report` shows a short text with the addon and game versions, the language, the number of
+characters and any error messages. It contains no character, realm or guild names, and you decide
+whether to post it.

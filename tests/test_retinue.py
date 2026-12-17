@@ -1,0 +1,453 @@
+import base64
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).parent))
+from harness import ADDON, API, FILES, VERSIONS, Client  # noqa: E402
+import update_api  # noqa: E402
+
+MODERN = ["live", "forever"]
+CLASSIC = [v for v in VERSIONS if v not in MODERN]
+
+
+@pytest.fixture(params=VERSIONS)
+def client(request):
+    c = Client(request.param).login()
+    yield c
+    errors, missing = c.problems()
+    assert errors == {} and missing == {}
+
+
+def alt(c, guid="Player-1-0002", name="Borin", realm="Stormrage", cls="WARRIOR"):
+    """Logs out and in again as another character, keeping the saved data."""
+    saved = c.logout()
+    d = Client(c.version, saved)
+    d.world.guid, d.world.name, d.world.realm, d.world["class"] = guid, name, realm, cls
+    return d
+
+
+# --- What gets recorded
+
+def test_login_records_the_character(client):
+    me = client.ns.me
+    assert (me.name, me.realm, me["class"], me.level, me.money) == ("Aldra", "Stormrage", "MAGE", 85, 12345678)
+    assert me.played >= 360000
+    assert me.store.bags["items"][2589] == 20
+    assert me.store.bags.free == 37 and me.store.bags.size == 40
+    assert me.gear[16].ilvl == 260
+    assert me.currencies[3316] == 750
+    assert me.quests[101].done and not me.quests[100].done
+    assert me.locks[1].name == "The Voidspire" and me.locks[2].name == "Old Ironjaw" and len(me.locks) == 2
+    # Printing /played to chat is suppressed, then restored.
+    assert client.env.ChatFrame1.events.TIME_PLAYED_MSG
+
+
+def test_spec_is_points_in_old_trees_and_a_name_elsewhere():
+    assert Client("classic_era").login().ns.me.spec == "31/20/0"
+    assert Client("live").login().ns.me.spec == "Fire"
+    assert Client("classic").login().ns.me.spec == "Fire"
+
+
+def test_bank_is_only_read_while_open(client):
+    bag = 6
+    client.do(f"world.bags[{bag}] = {{ [1] = {{ 2592, 40 }} }} world.bags[-1] = {{ [1] = {{ 2592, 5 }} }} world.bags[15] = {{ [1] = {{ 10050, 2 }} }}")
+    client.w.Fire("BAG_UPDATE_DELAYED")
+    client.w.Advance(1)
+    assert client.ns.me.store.bank is None
+    client.w.Visit("Banker")
+    expected = 40 if client.version in MODERN else 45
+    assert client.ns.me.store.bank["items"][2592] == expected
+    if client.version in MODERN:
+        assert client.ns.db.banks.warband.store.bank["items"][10050] == 2
+        assert client.ns.db.banks.warband.money == 5000000
+    # Leaving the bank must not wipe it.
+    client.w.Fire("BAG_UPDATE_DELAYED")
+    client.w.Advance(1)
+    assert client.ns.me.store.bank["items"][2592] == expected
+
+
+def test_mail(client):
+    client.do("""world.inbox = {
+        { sender = "Auction House", subject = "Sold", money = 5000, cod = 0, days = 2.5, items = { { 2592, 10 }, { 2592, 5 } } },
+        { sender = "Stranger", subject = "Buy this", money = 0, cod = 900, days = 1, items = { { 19019, 1 } } } } world.inboxTotal = 60""")
+    client.w.Visit("MailInfo", lambda: client.w.Fire("MAIL_INBOX_UPDATE"))
+    me = client.ns.me
+    assert me.store.mail["items"][2592] == 15
+    assert me.store.mail["items"][19019] is None      # unpaid cash on delivery isn't yours
+    assert me.mailWaiting == 58
+    rows = client.rows("timers", mode="Mail")
+    assert len(rows) == 2 and rows[0][2] == "Buy this"   # soonest first
+    client.ns.PrintAlerts(True)
+    assert any("Mail running out" in line for line in client.w.chat.values())
+
+
+def test_visiting_a_mailbox_before_it_loads_keeps_old_mail(client):
+    client.do("world.inbox = { { sender = 'x', subject = 'y', money = 0, cod = 0, days = 20, items = { { 2592, 1 } } } }")
+    client.w.Visit("MailInfo", lambda: client.w.Fire("MAIL_INBOX_UPDATE"))
+    client.do("world.inbox = {}")
+    client.w.Visit("MailInfo")
+    assert client.ns.me.store.mail["items"][2592] == 1
+
+
+def test_mail_to_your_own_character(client):
+    d = alt(client).login()
+    d.do("world.sending = { { 2589, 7 } }")
+    d.env.SendMail("aldra", "cloth")
+    d.w.Fire("MAIL_SEND_SUCCESS")
+    assert d.eval("db.chars['Player-1-0001'].store.mail.items[2589]") == 7
+    d.env.SendMail("someone else", "cloth")
+    d.w.Fire("MAIL_SEND_SUCCESS")
+    assert d.eval("#db.chars['Player-1-0001'].mail") == 1
+    assert d.problems() == ({}, {})
+
+
+def test_auctions(client):
+    client.do("world.auctions = { { 2592, 20, 30000 }, { 10050, 1, 99999, sold = true } }")
+    event = "OWNED_AUCTIONS_UPDATED" if client.version in MODERN else "AUCTION_OWNED_LIST_UPDATE"
+    client.w.Visit("Auctioneer", lambda: client.w.Fire(event))
+    me = client.ns.me
+    assert me.store.auctions["items"][2592] == 20 and me.store.auctions["items"][10050] is None
+    rows = client.rows("timers", mode="Auctions and bids")
+    assert len(rows) == 2 and any("Sold" in r[3] for r in rows)
+
+
+def test_guild_bank_keeps_tabs_that_have_not_arrived(client):
+    client.w.Visit("GuildBanker")
+    bank = client.eval("db.banks['guild:Night Watch-Stormrage']")
+    assert bank.store.tab1["items"][2589] == 200 and bank.money == 123456789
+    assert list(client.w.calls.values()) == ["query2"]
+    client.do("world.guildbank[2] = { [1] = { 2592, 3 } }")
+    client.w.Visit("GuildBanker")
+    client.do("world.guildbank[2] = nil")
+    client.w.Visit("GuildBanker")
+    assert bank.store.tab2["items"][2592] == 3
+
+
+def test_collapsed_headings_do_not_lose_data(client):
+    client.do("world.currencies = { { name = 'Midnight', header = true, collapsed = true } } world.factions = { { name = 'Midnight', header = true, collapsed = true } } "
+              "world.quests = { { title = 'Eversong', header = true, collapsed = true } }")
+    for event in ("CURRENCY_DISPLAY_UPDATE", "UPDATE_FACTION", "QUEST_LOG_UPDATE"):
+        client.w.Fire(event)
+    client.w.Advance(1)
+    me = client.ns.me
+    assert me.currencies[3316] == 750 and me.reps[2640] and me.quests[100]
+    client.do("world.currencies[1].collapsed = false")
+    client.w.Fire("CURRENCY_DISPLAY_UPDATE")
+    client.w.Advance(1)
+    assert me.currencies[3316] is None
+
+
+def test_reputations(client):
+    reps = client.ns.me.reps
+    assert reps[2640].label == "Good Friend"
+    rows = {r[0]: r for r in client.rows("reputations")}
+    assert rows["Silvermoon Court"][1] == ("Renown 14" if client.version in MODERN else "Friendly")
+
+
+def open_profession(c):
+    for event in ("TRADE_SKILL_LIST_UPDATE", "TRADE_SKILL_SHOW"):
+        c.w.Fire(event)
+    c.w.Advance(1)
+
+
+def test_professions_and_recipes(client):
+    profs = client.ns.me.profs
+    assert profs.Tailoring.rank == 80 and profs.Tailoring.primary and profs.Cooking
+    assert profs.Staves is None
+    open_profession(client)
+    assert client.ns.me.recipes.Tailoring[12065]
+    assert client.ns.me.recipes.Tailoring[18405] is None
+    assert client.eval("db.recipes[12065].item") == 10050
+    assert client.rows("professions", mode="Known recipes")[0][:2] == ["Mageweave Bag", "Tailoring"]
+    assert len(client.rows("timers", mode="Crafting")) >= 1
+    assert "Crafted by Aldra" in client.tooltip(10050)
+    if client.version in MODERN:
+        missing = client.rows("professions", mode="Missing recipes")
+        assert [r[0] for r in missing] == ["Runecloth Bag"] and "Aldra" in missing[0][2]
+        assert "Not known by Aldra" in client.tooltip(14468)
+        skills = client.rows("professions", search="tailoring", mode="Skills")
+        assert skills[0][4] == "400/1000"
+
+
+def test_someone_elses_linked_profession_is_ignored(client):
+    client.world.linked = True
+    open_profession(client)
+    assert client.ns.me.recipes.Tailoring is None
+
+
+@pytest.mark.parametrize("version", CLASSIC)
+def test_enchanting_window(version):
+    c = Client(version).login()
+    c.w.Fire("CRAFT_SHOW")
+    c.w.Advance(1)
+    if c.ns.me.profs.Enchanting:
+        assert c.ns.me.recipes.Enchanting[7418]
+    assert c.problems() == ({}, {})
+
+
+def test_weekly():
+    for version in MODERN:
+        c = Client(version).login()
+        row = c.rows("weekly")[0]
+        assert row[2].startswith("2/3") and row[4] == "+12 Windrunner Spire" and row[5] == "2150"
+        # After the reset: the key is gone and the earned reward is waiting.
+        c = alt(c).login()
+        c.w.Advance(4 * 86400)
+        c.do("ns.Touch()")
+        row = next(r for r in c.rows("weekly") if r[0] == "Aldra")
+        assert row[4] == "-" and row[6] == "Waiting" and row[2] == "-"
+        assert c.problems() == ({}, {})
+
+
+# --- What gets shown
+
+def test_classic_windows_count_as_places():
+    c = Client("classic_era").login()
+    c.do("world.bags[-1] = { [1] = { 2592, 5 } } W.atBank = true")
+    c.w.Fire("BANKFRAME_OPENED")
+    c.w.Advance(1)
+    assert c.ns.me.store.bank["items"][2592] == 5
+
+
+def test_every_view_draws(client):
+    client.w.Visit("GuildBanker")
+    open_profession(client)
+    shown = [v.key for v in client.ns.views.values() if v.key]
+    for key in dict.fromkeys(shown):
+        view = client.ns.views[key]
+        modes = [m[1] for m in view.modes.values()] if view.modes else [None]
+        for mode in modes:
+            rows = client.rows(key, mode=mode)
+            columns = view.columns
+            if mode:
+                columns = next(m for m in view.modes.values() if m[1] == mode).columns or columns
+            assert all(len(r) == len(columns) for r in rows), key
+            client.w.Advance(1)
+            client.do("""local w = W.env.RetinueWindow
+                for _, b in ipairs(W.DrawList(w.list, 20)) do if b.row then b.scripts.OnEnter(b) b.scripts.OnClick(b, 'RightButton') end end""")
+    nav = sum(1 for b in client.env.RetinueWindow.nav.values() if b.shown)
+    assert nav == (10 if client.version in MODERN else 9)
+
+
+def test_totals_and_tooltip_across_characters(client):
+    client.w.Visit("GuildBanker")
+    d = alt(client).login()
+    rows = d.rows("items", search="linen")
+    assert rows[0][0] == "Linen Cloth" and rows[0][1] == "240"
+    assert [r[0] for r in d.rows("items", search="linen borin")] == ["Linen Cloth"]
+    assert d.rows("items", search="linen zzz") == []
+    tip = d.tooltip(2589)
+    assert "Aldra = Bags 20" in tip and "<Night Watch> = Tab 1 200" in tip and "Total = 240" in tip
+    assert len(d.rows("characters")) == 2
+    d.ns.options.tooltipCounts = False
+    assert not any("Bags" in line for line in d.tooltip(2589))
+    assert d.problems() == ({}, {})
+
+
+def test_items_can_be_searched_when_the_game_has_not_cached_them(client):
+    client.world.uncached = True
+    assert client.rows("items", search="linen")[0][0] == "Linen Cloth"
+
+
+def test_sorting_by_header_click(client):
+    d = alt(client)
+    d.world.money = 5
+    d.login()
+    d.rows("characters")
+    d.do("local h = W.env.RetinueWindow.headers[5] h.scripts.OnClick(h)")
+    assert [r[0] for r in d.rows("characters")] == ["Borin", "Aldra"]
+    d.do("local h = W.env.RetinueWindow.headers[5] h.scripts.OnClick(h)")
+    assert [r[0] for r in d.rows("characters")] == ["Aldra", "Borin"]
+
+
+def test_rested_estimate_for_logged_out_characters(client):
+    d = alt(client).login()
+    d.w.Advance(8 * 3600)
+    rested = d.eval("ns.Rested(db.chars['Player-1-0001'])")
+    assert rested == pytest.approx(0.35, abs=0.01)      # 30% plus 5% for eight hours in an inn
+    d.w.Advance(90 * 86400)
+    assert d.eval("ns.Rested(db.chars['Player-1-0001'])") == 1.5
+
+
+def test_filters_groups_hide_and_forget(client):
+    d = alt(client, realm="Argent Dawn").login()
+    assert {r[0] for r in d.rows("characters")} == {"Aldra-Stormrage", "Borin-Argent Dawn"}
+    d.do("ns.options.scope = 'realm' ns.Touch()")
+    assert [r[0] for r in d.rows("characters")] == ["Borin-Argent Dawn"]
+    d.do("db.chars['Player-1-0001'].group = 'Bankers' ns.options.scope = 'group:Bankers' ns.Touch()")
+    assert [r[0] for r in d.rows("characters")] == ["Aldra-Stormrage"]
+    d.do("ns.options.scope = 'all' db.chars['Player-1-0001'].hidden = true ns.Touch()")
+    assert [r[0] for r in d.rows("characters")] == ["Borin-Argent Dawn"]
+
+
+def test_forgetting_needs_confirmation(client):
+    d = alt(client).login()
+    d.rows("characters", search="aldra")
+    script = """W.Advance(1) local w = W.env.RetinueWindow local b = W.DrawList(w.list, 5)[1] b.scripts.OnClick(b, 'RightButton')
+        for _, m in ipairs(W.menu) do if m.text:find('Forget') then m.run() end end
+        local dialog = W.env.RetinueDialog dialog.box:SetText('%s') dialog.accept.scripts.OnClick(dialog.accept)"""
+    d.do(script % "no")
+    assert d.eval("db.chars['Player-1-0001']")
+    d.do(script % "forget")
+    assert d.eval("db.chars['Player-1-0001']") is None
+
+
+# --- Sharing
+
+def test_export_and_import(client):
+    open_profession(client)
+    client.do("ns.me.group = 'Mains'")
+    text = client.ns.Export()
+    other = Client(client.version)
+    other.world.guid, other.world.name = "Player-1-0099", "Corin"
+    other.login()
+    added = other.ns.Import(text)
+    assert added == 1
+    copy = other.eval("db.chars['Player-1-0001']")
+    assert copy["from"] and copy.group is None and copy.store.bags["items"][2589] == 20
+    assert len(other.rows("characters")) == 2
+    assert len(other.rows("items", search="linen")) == 1
+    other.ns.Import(other.ns.Export())       # your own characters are never overwritten
+    assert other.ns.me["from"] is None
+    assert other.problems() == ({}, {})
+
+
+def test_export_leaves_out_hidden_characters_and_banks(client):
+    client.do("world.guildbank[1][4] = { 7146, 1 }")
+    client.w.Visit("GuildBanker")
+    d = alt(client)
+    d.do("world.bags[0][3] = { 10050, 1 }")
+    d.login()
+    d.do("ns.me.hidden = true")
+    payload = base64.b64decode(d.ns.Export().removeprefix("RETINUE1:")).decode("latin-1")
+    assert "Aldra" in payload and "Linen Cloth" in payload
+    for private in ("Borin", "Mageweave Bag", "The Scarlet Key", "guild:"):
+        assert private not in payload
+
+
+@pytest.mark.parametrize("text", ["", "hello", "RETINUE1:", "RETINUE1:!!!!", "RETINUE1:aGVsbG8="])
+def test_bad_imports_are_refused(text):
+    c = Client().login()
+    added, reason = c.ns.Import(text)
+    assert added is None and reason
+
+
+def test_import_drops_anything_unexpected():
+    c = Client().login()
+    cleaned = c.lua.eval("""function(ns) return ns.CleanCharacter({ name = "Eve|TInterface\\\\x:500|t", realm = "R", class = "MAGE", level = 10,
+        money = 0 / 0, evil = true, hidden = true, store = { bags = { items = { [1] = 5, [2] = "x" } }, bank = "x", mail = {} },
+        gear = { [1] = { link = "|cffffffff|Hitem:1::|h[Hat]|h|r", ilvl = 5 }, [2] = { ilvl = 5 }, [3] = { link = "|Tbad|t" } },
+        mail = { { expires = 5, items = {} }, { subject = "no expiry" } } }) end""")(c.ns)
+    assert "|" not in cleaned.name
+    assert cleaned.money is None and cleaned.evil is None and cleaned.hidden is None
+    assert dict(cleaned.store.bags["items"]) == {1: 5}
+    assert cleaned.store.bank is None and cleaned.store.mail is None
+    assert cleaned.gear[1].link.startswith("|c") and cleaned.gear[2] is None and "|" not in cleaned.gear[3].link
+    assert len(cleaned.mail) == 1
+    assert c.lua.eval("function(ns) return ns.CleanCharacter({ name = 'x' }) end")(c.ns) is None
+
+
+def test_a_minimal_import_shows_in_every_view():
+    c = Client().login()
+    c.do("db.chars['Player-1-0050'] = ns.CleanCharacter({ name = 'Bare', realm = 'R', class = 'NOPE', level = 1 }) ns.Touch()")
+    for view in c.ns.views.values():
+        if view.key:
+            c.rows(view.key)
+            c.w.Advance(1)
+            c.do("for _, b in ipairs(W.DrawList(W.env.RetinueWindow.list, 20)) do if b.row then b.scripts.OnEnter(b) end end")
+    assert c.problems() == ({}, {})
+
+
+def test_schema_covers_everything_recorded(client):
+    """Share.lua's schema is the documentation of the database, so it must not fall behind."""
+    client.do("world.inbox = { { sender = 'x', subject = 'y', money = 0, cod = 0, days = 20, items = { { 2592, 1 } } } } world.auctions = { { 2592, 20, 30000 } }")
+    client.w.Visit("Banker")
+    client.w.Visit("MailInfo", lambda: client.w.Fire("MAIL_INBOX_UPDATE"))
+    for event in ("OWNED_AUCTIONS_UPDATED", "AUCTION_OWNED_LIST_UPDATE"):
+        client.w.Visit("Auctioneer", lambda: client.w.Fire(event))
+    open_profession(client)
+    lost = client.lua.eval("""function(ns)
+        local lost = {}
+        local function compare(a, b, path)
+            for k, v in pairs(a) do
+                if b[k] == nil then lost[#lost + 1] = path .. "." .. tostring(k)
+                elseif type(v) == "table" then compare(v, b[k], path .. "." .. tostring(k)) end
+            end
+        end
+        compare(ns.me, ns.CleanCharacter(ns.me), "character")
+        return table.concat(lost, " ")
+    end""")(client.ns)
+    assert set(lost.split()) <= {"character.guid"}
+
+
+# --- Robustness
+
+def test_nothing_is_collected_in_combat(client):
+    client.world.combat = True
+    client.world.money = 1
+    client.w.Fire("PLAYER_MONEY")
+    client.w.Advance(5)
+    assert client.ns.me.money == 12345678
+    client.world.combat = False
+    client.w.Fire("PLAYER_REGEN_ENABLED")
+    assert client.ns.me.money == 1
+
+
+def test_one_broken_collector_does_not_stop_the_rest():
+    c = Client()
+    c.do("W.env.GetInventoryItemLink = function() error('changed in a patch') end")
+    c.login()
+    assert c.ns.me.money == 12345678 and c.ns.me.store.bags
+    assert "changed in a patch" in c.ns.Report()
+
+
+def test_secret_values_are_left_alone():
+    c = Client()
+    c.world.secret = "Player-1-0001"
+    c.login()
+    assert c.ns.me is None
+    c.world.secret = None
+    c.w.Advance(6)
+    assert c.ns.me.name == "Aldra"
+    c.world.secret = 2589
+    assert c.tooltip(2589) == []
+
+
+def test_report_holds_no_names(client):
+    report = client.ns.Report()
+    for private in ("Aldra", "Stormrage", "Night Watch", "Player-"):
+        assert private not in report
+
+
+def test_commands(client):
+    slash = client.env.SlashCmdList.RETINUE
+    for text in ("", "", "linen", "options", "help", "alerts", "export", "import", "report"):
+        slash(text)
+        client.w.Advance(1)
+    client.env.Retinue_OnCompartmentClick()
+
+
+# --- The package
+
+def test_every_file_is_listed():
+    assert sorted(FILES) == sorted(p.name for p in ADDON.glob("*.lua"))
+
+
+def test_api_list_is_up_to_date():
+    """Fails when the code uses a game function that update_api.py hasn't checked yet."""
+    names, _ = update_api.names_used()
+    known = set().union(*(set(v["names"]) for v in API.values()))
+    namespaced = {n for n in names if re.match(r"(C_\w+|Enum|MenuUtil|ScrollUtil|TooltipDataProcessor)\.\w+", n) and n.count(".") >= 1}
+    leaf = {n for n in namespaced if not any(o.startswith(n + ".") for o in namespaced)}
+    assert sorted(leaf - known) == []
+
+
+def test_no_network_or_addon_messages():
+    """PRIVACY.md promises this."""
+    code = "".join(p.read_text(encoding="utf-8") for p in ADDON.glob("*.lua"))
+    for banned in ("SendAddonMessage", "SendChatMessage", "BNSend", "JoinChannel", "loadstring", "RunScript"):
+        assert banned not in code
