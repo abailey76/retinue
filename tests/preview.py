@@ -166,18 +166,15 @@ def render(client, name="RetinueWindow"):
 
 def main(folder):
     folder.mkdir(parents=True, exist_ok=True)
-    for version in ("live", "classic_era"):
-        client = Client(version).login()
-        client.do(DEMO)
-        for view in ("characters", "items", "gear", "weekly", "timers", "professions", "currencies", "reputations", "options"):
-            if version != "live" and view != "characters":
-                continue
-            client.ns.Open(view)
-            client.w.Advance(1)
-            image, cut = render(client)
-            image.save(folder / f"{version}-{view}.png")
-            if cut:
-                print(f"{version} {view}: text cut short: {sorted(set(cut))[:8]}")
+    client = Client().login()
+    client.do(DEMO)
+    for view in ("characters", "items", "gear", "weekly", "timers", "professions", "currencies", "reputations", "options"):
+        client.ns.Open(view)
+        client.w.Advance(1)
+        image, cut = render(client)
+        image.save(folder / f"{view}.png")
+        if cut:
+            print(f"{view}: text cut short: {sorted(set(cut))[:8]}")
     client.ns.ShowExport()
     render(client, "RetinueDialog")[0].save(folder / "dialog.png")
 

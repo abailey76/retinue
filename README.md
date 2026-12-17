@@ -2,7 +2,7 @@
 
 Retinue remembers what each of your characters has and is doing, so you can look it up without
 logging in to them. It does the job Altoholic does, as a single small addon: seven Lua files, no
-libraries, no network use. It runs on Retail, WoW Forever and the Classic versions.
+libraries, no network use. It's for Retail only.
 
 **This is an early test build that hasn't been tried in the game yet.** See [TESTING.md](TESTING.md)
 for how to install it and what to check.
@@ -22,7 +22,7 @@ for how to install it and what to check.
   is missing.
 - **Currencies and reputations.** Totals, the best standing, and who has it. Includes renown,
   friendships and paragon rewards.
-- **Weekly (Retail).** Great Vault progress, keystone and rating. After the weekly reset, it shows who
+- **Weekly.** Great Vault progress, keystone and rating. After the weekly reset, it shows who
   has a reward waiting.
 - **Timers.** Mail, auctions, bids, raid lockouts, crafting cooldowns and concentration, soonest first.
 - **Quests.** Who is on which quest, and who has finished it.
@@ -35,7 +35,7 @@ for how to install it and what to check.
 
 ## Using it
 
-Open the window with `/ret`, the minimap button, the addon menu by the minimap (Retail) or a key you
+Open the window with `/ret`, the minimap button, the addon menu by the minimap or a key you
 set under **Options → Keybindings → AddOns**. Right-click a character to group, hide or forget it.
 
 | Command | What it does |
@@ -76,8 +76,6 @@ game events → Collect.lua → RetinueDB → Query.lua → Views.lua → Window
   never in combat.
 - **Problems stay contained.** If a patch breaks one collector, the others carry on and `/ret report`
   names the broken one.
-- **One version for every game.** There are two families of game API, and collectors test for the
-  function they need instead of checking the game version.
 
 ## Tests
 
@@ -86,10 +84,9 @@ pip install pytest lupa
 python -m pytest tests
 ```
 
-The tests run the real addon in a simulated client, once for each of five game versions. The
-simulation only offers functions that exist in that version, according to `tests/api.json`, which
-comes from Blizzard's published interface code. After a game patch, `tests/update_api.py` rebuilds
-that list and prints what changed availability.
+The tests run the real addon in a simulated client. The simulation only offers functions the game has,
+according to `tests/api.json`, which comes from Blizzard's published interface code for patch 12.1.7.
+After a game patch, `tests/update_api.py` rebuilds that list and prints anything that has gone.
 
 That catches missing functions and logic errors. It can't prove that the real game behaves the way
 the simulation assumes, which is what [TESTING.md](TESTING.md) is for.
@@ -99,16 +96,12 @@ the simulation assumes, which is what [TESTING.md](TESTING.md) is for.
 ## Known limitations
 
 - **Not tested in the game yet.**
-- **Compared with Altoholic, it leaves out** talents beyond the spec name or point split,
+- **Compared with Altoholic, it leaves out** talents beyond the spec name,
   achievements, mounts and pets, the guild member list, the calendar, and automatic syncing between
   accounts.
 - **English only.** Names that come from the game appear in your language; Retinue's own text doesn't.
-- **Missing recipes on Classic** only covers recipes another of your characters knows. The Classic
-  versions don't give addons the full list.
-- **Classic auction times are upper limits.** The game only says "Short" to "Very Long" there.
+- **Bid times are upper limits.** The game only gives a range for auctions you've bid on.
 - **Rested XP is an estimate** based on the normal rates, so it's off for anything that changes them.
-- **Titan Reforged** is listed as supported because it uses the Classic API, but it isn't one of the
-  five versions the tests simulate.
 
 ## Publish a test build
 
@@ -117,7 +110,7 @@ the simulation assumes, which is what [TESTING.md](TESTING.md) is for.
 3. The workflow tests it, builds the zip and publishes a pre-release. The tag must match the version.
 
 Each release includes a `release.json`, so addon managers that read it, such as
-[Satchel](https://github.com/abailey76/satchel), can tell which game versions it supports. Satchel
+[Satchel](https://github.com/abailey76/satchel), can tell it's for Retail. Satchel
 skips pre-releases, so it will only offer Retinue once there's a full release.
 
 ## License

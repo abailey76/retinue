@@ -11,4 +11,4 @@ First version. Tested in a simulated client only, not yet in the game.
 - Login summary of expiring mail, waiting Great Vaults and finished crafting cooldowns.
 - Groups, hidden characters and a realm filter.
 - Export and import between accounts by copy and paste.
-- One package for Retail, WoW Forever and the Classic versions.
+- Retail only.

@@ -309,7 +309,7 @@ local function vaultCell(weekly, kind)
 end
 view({
 	key = "weekly", title = "Weekly",
-	shown = function()   -- only in versions of the game, and for players, that have any of this
+	shown = function()   -- once any character has something to show
 		for _, c in pairs(ns.db.chars) do
 			if c.weekly and (next(c.weekly.vault) or (c.weekly.keyLevel or 0) > 0) then return true end
 		end

@@ -1,16 +1,15 @@
 -- A stand-in for the game client: enough of it to run the addon outside the game.
 --
--- Two things keep it honest. Functions are only present if tests/api.json says the version
--- being simulated has them, so calling a missing one fails as it would in the game. And
--- reading a global that no version of the game has is recorded as an error.
+-- Two things keep it honest. Functions are only present if tests/api.json says the game has
+-- them, so calling a missing one fails as it would in the game. And reading a global the game
+-- doesn't have is recorded as an error.
 -- What it can't show is whether the real functions return what this file assumes.
-local version, has, hasMethod, anywhere = ...   -- name, names it has, widget methods, names any version has
+local has, hasMethod = ...   -- names the game has, widget methods it has
 
 local W = { now = 1800000000, missing = {}, timers = {}, frames = {}, calls = {}, chat = {} }
 local world = {}                       -- tests change this to set the scene
 W.world = world
 
-local modern = version == "live" or version == "forever"
 
 ---------------------------------------------------------------------------------------------
 -- Widgets: remember geometry and contents, so tests/preview.py can draw them
@@ -72,7 +71,6 @@ function Widget:HookScript(event, fn)
 	local old = self.scripts[event]
 	self.scripts[event] = old and function(...) old(...) fn(...) end or fn
 end
-function Widget:HasScript(event) return event ~= "OnTooltipSetItem" or not modern end
 function Widget:IsForbidden() return false end
 function Widget:RegisterEvent(event)
 	if not has[event] then error("unknown event " .. event) end
@@ -92,12 +90,7 @@ Widget.ScrollToBegin = function() end
 
 local postCalls = {}
 function W.ItemTooltip(tip, id)
-	if modern then
-		for _, fn in ipairs(postCalls) do fn(tip, { id = id }) end
-	else
-		if tip.scripts.OnTooltipCleared then tip.scripts.OnTooltipCleared(tip) end
-		tip.scripts.OnTooltipSetItem(tip)
-	end
+	for _, fn in ipairs(postCalls) do fn(tip, { id = id }) end
 end
 
 ---------------------------------------------------------------------------------------------
@@ -106,10 +99,8 @@ end
 local Enum = { PlayerInteractionType = { Banker = 8, GuildBanker = 10, MailInfo = 17, Auctioneer = 21, CharacterBanker = 67, AccountBanker = 68 },
 	BankType = { Character = 0, Guild = 1, Account = 2 }, ItemClass = { Recipe = 9 }, TooltipDataType = { Item = 0 },
 	AuctionStatus = { Active = 0, Sold = 1 }, WeeklyRewardChestThresholdType = { Activities = 1, RankedPvP = 2, Raid = 3, World = 6 } }
-Enum.BagIndex = modern and { Keyring = -1 } or { Keyring = -2, Bank = -1 }
-if modern then
-	for i = 1, 9 do Enum.BagIndex["CharacterBankTab_" .. i], Enum.BagIndex["AccountBankTab_" .. i] = 5 + i, 14 + i end
-end
+Enum.BagIndex = {}
+for i = 1, 9 do Enum.BagIndex["CharacterBankTab_" .. i], Enum.BagIndex["AccountBankTab_" .. i] = 5 + i, 14 + i end
 
 function world.link(id)
 	local item = world.items[id]
@@ -125,8 +116,7 @@ local api = {
 	Enum = Enum,
 	RAID_CLASS_COLORS = { MAGE = { colorStr = "ff3fc7eb" }, WARRIOR = { colorStr = "ffc69b6d" }, DRUID = { colorStr = "ffff7c0a" }, PRIEST = { colorStr = "ffffffff" }, HUNTER = { colorStr = "ffaad372" }, ROGUE = { colorStr = "fffff468" } },
 	ITEM_QUALITY_COLORS = { [0] = { hex = "|cff9d9d9d" }, { hex = "|cffffffff" }, { hex = "|cff1eff00" }, { hex = "|cff0070dd" }, { hex = "|cffa335ee" } },
-	ATTACHMENTS_MAX_RECEIVE = 16, ATTACHMENTS_MAX_SEND = 12, NUM_BAG_SLOTS = 4, NUM_TOTAL_EQUIPPED_BAG_SLOTS = 5, NUM_BANKBAGSLOTS = 7,
-	TRADE_SKILLS = "Professions", SECONDARY_SKILLS = "Secondary Skills:", WOW_PROJECT_ID = modern and 1 or 2,
+	ATTACHMENTS_MAX_RECEIVE = 16, ATTACHMENTS_MAX_SEND = 12, NUM_TOTAL_EQUIPPED_BAG_SLOTS = 5,
 	SlashCmdList = {}, UISpecialFrames = {}, ScrollBoxConstants = { RetainScrollPosition = true },
 	CreateFrame = function(kind, name, parent, template)
 		local f = newWidget(kind, parent, template, name)
@@ -161,7 +151,7 @@ local api = {
 	GetServerTime = function() return W.now end, GetTime = function() return W.now - 1799990000 end,
 	["C_Timer.After"] = function(delay, fn) W.timers[#W.timers + 1] = { at = W.now + delay, fn = fn } end,
 	InCombatLockdown = function() return world.combat or false end,
-	GetBuildInfo = function() return "x", "y", "z", ({ live = 120107, forever = 16001, classic = 50504, classic_era = 11509, classic_anniversary = 20506 })[version] end,
+	GetBuildInfo = function() return "x", "y", "z", 120107 end,
 	["C_AddOns.GetAddOnMetadata"] = function() return "test" end,
 	HandleModifiedItemClick = function(link) W.linked = link end, IsModifiedClick = function() return true end,
 	GetCursorPosition = function() return 100, 0 end,
@@ -173,12 +163,8 @@ local api = {
 	IsResting = function() return world.resting end, GetMoney = function() return world.money end, GetGuildInfo = function() return "Night Watch", "Member", 3, nil end,
 	GetRealZoneText = function() return "Stormwind City" end, GetBindLocation = function() return "Goldshire" end,
 	GetAverageItemLevel = function() return 260, 258.4 end, RequestTimePlayed = function() W.Fire("TIME_PLAYED_MSG", 360000, 100) end,
-	GetNumTalentTabs = function() return 3 end,
 	["C_SpecializationInfo.GetSpecialization"] = function() return 2 end,
-	["C_SpecializationInfo.GetSpecializationInfo"] = function(i)
-		local spent = ({ 31, 20, 0 })[i]
-		return 60 + i, ({ "Arcane", "Fire", "Frost" })[i], "", 1, "DAMAGER", 4, modern and 0 or version == "classic" and 0 or spent
-	end,
+	["C_SpecializationInfo.GetSpecializationInfo"] = function(i) return 60 + i, ({ "Arcane", "Fire", "Frost" })[i] end,
 
 	["C_Item.GetItemInfoInstant"] = function(what)
 		local id = itemId(what)
@@ -194,7 +180,7 @@ local api = {
 	GetInventoryItemID = function(_, slot) return world.gear[slot] end,
 
 	["C_Container.GetContainerNumSlots"] = function(bag)
-		if bag > 5 or bag == -1 or (not modern and bag == 5) then return (W.atBank and world.bags[bag]) and 20 or 0 end
+		if bag > 5 and not W.atBank then return 0 end
 		return world.bags[bag] and 20 or 0
 	end,
 	["C_Container.GetContainerNumFreeSlots"] = function(bag)
@@ -206,7 +192,6 @@ local api = {
 		local entry = world.bags[bag][slot]
 		if entry then return { itemID = entry[1], stackCount = entry[2], hyperlink = world.link(entry[1]), quality = world.items[entry[1]].quality } end
 	end,
-	HasKey = function() return world.bags[Enum.BagIndex.Keyring] ~= nil end,
 	["C_Bank.CanViewBank"] = function() return true end, ["C_Bank.FetchDepositedMoney"] = function() return 5000000 end,
 	GetNumGuildBankTabs = function() return 2 end, GetCurrentGuildBankTab = function() return 1 end, GetGuildBankMoney = function() return 123456789 end,
 	GetGuildBankTabInfo = function() return "Tab", 1, true end, QueryGuildBankTab = function(tab) W.calls[#W.calls + 1] = "query" .. tab end,
@@ -221,48 +206,37 @@ local api = {
 	GetSendMailItem = function(a) local e = world.sending[a] if e then return world.items[e[1]].name, e[1], 1, e[2], 1 end end,
 	GetSendMailItemLink = function(a) return world.link(world.sending[a][1]) end,
 
-	-- Auctions, modern then classic
+	-- Auctions
 	["C_AuctionHouse.GetNumOwnedAuctions"] = function() return #world.auctions end, ["C_AuctionHouse.GetNumBids"] = function() return 0 end,
 	["C_AuctionHouse.GetBidInfo"] = function() end,
 	["C_AuctionHouse.GetOwnedAuctionInfo"] = function(i)
 		local a = world.auctions[i]
 		return { itemKey = { itemID = a[1] }, itemLink = world.link(a[1]), quantity = a[2], status = a.sold and 1 or 0, timeLeftSeconds = 7200, buyoutAmount = a[3] }
 	end,
-	GetNumAuctionItems = function(kind) return kind == "owner" and #world.auctions or 0 end,
-	GetAuctionItemInfo = function(_, i)
-		local a = world.auctions[i]
-		return world.items[a[1]].name, 1, a[2], 1, true, 1, "", 100, 5, a[3], 0, nil, nil, "me", "me", a.sold and 1 or 0, a[1]
-	end,
-	GetAuctionItemLink = function(_, i) return world.link(world.auctions[i][1]) end, GetAuctionItemTimeLeft = function() return 2 end,
 
 	-- Currencies
 	["C_CurrencyInfo.GetCoinTextureString"] = function(n) return n .. "c" end,
-	["C_CurrencyInfo.GetCurrencyListSize"] = function() return #world.currencies end, GetCurrencyListSize = function() return #world.currencies end,
+	["C_CurrencyInfo.GetCurrencyListSize"] = function() return #world.currencies end,
 	["C_CurrencyInfo.GetCurrencyListInfo"] = function(i)
 		local c = world.currencies[i]
 		return { name = c.name, isHeader = c.header or false, isHeaderExpanded = not c.collapsed, currencyID = c.id, quantity = c.n, iconFileID = 1, isAccountWide = c.wide }
 	end,
-	GetCurrencyListInfo = function(i) local c = world.currencies[i] return c.name, c.header or false, not c.collapsed, false, false, c.n, 1 end,
-	["C_CurrencyInfo.GetCurrencyListLink"] = function(i) local c = world.currencies[i] return c.id and ("|cffffffff|Hcurrency:%d:0|h[%s]|h|r"):format(c.id, c.name) end,
 	["C_CurrencyInfo.GetCurrencyInfo"] = function() return { quantity = 400, maxQuantity = 1000, rechargingCycleDurationMS = 360000, rechargingAmountPerCycle = 1 } end,
 
 	-- Reputations
-	["C_Reputation.GetNumFactions"] = function() return #world.factions end, GetNumFactions = function() return #world.factions end,
+	["C_Reputation.GetNumFactions"] = function() return #world.factions end,
 	["C_Reputation.GetFactionDataByIndex"] = function(i)
 		local f = world.factions[i]
 		return { factionID = f.id or 0, name = f.name, reaction = f.reaction or 4, currentReactionThreshold = 3000, nextReactionThreshold = 9000, currentStanding = 3000 + (f.value or 0), isHeader = f.header or false, isCollapsed = f.collapsed or false, isHeaderWithRep = false, isAccountWide = false }
 	end,
-	GetFactionInfo = function(i) local f = world.factions[i] return f.name, "", f.reaction or 4, 3000, 9000, 3000 + (f.value or 0), false, false, f.header or false, f.collapsed or false, false, false, false, f.id end,
 	["C_GossipInfo.GetFriendshipReputation"] = function(id) return id == 2640 and { friendshipFactionID = 2640, reaction = "Good Friend", standing = 9000, reactionThreshold = 8400, nextThreshold = 16800 } or { friendshipFactionID = 0 } end,
 	["C_Reputation.IsMajorFaction"] = function(id) return id == 2600 end,
 	["C_MajorFactions.GetMajorFactionData"] = function() return { renownLevel = 14, renownReputationEarned = 500, renownLevelThreshold = 2500 } end,
 	["C_Reputation.IsFactionParagon"] = function() return false end, ["C_Reputation.GetFactionParagonInfo"] = function() end,
 
 	-- Professions
-	GetProfessions = function() if modern or version == "classic" then return 1, nil, nil, 4, 5 end end,
+	GetProfessions = function() return 1, nil, nil, 4, 5 end,
 	GetProfessionInfo = function(i) return ({ [1] = "Tailoring", [4] = "Fishing", [5] = "Cooking" })[i], 136249, 80, 100, 1, 1, ({ [1] = 197, [4] = 356, [5] = 185 })[i] end,
-	GetNumSkillLines = function() return version == "classic" and 0 or #world.skills end,
-	GetSkillLineInfo = function(i) local s = world.skills[i] return s[1], s.header or false, not s.collapsed, s[2] or 0, 0, 0, s[3] or 0 end,
 	["C_TradeSkillUI.IsTradeSkillReady"] = function() return true end, ["C_TradeSkillUI.IsTradeSkillLinked"] = function() return world.linked or false end,
 	["C_TradeSkillUI.IsTradeSkillGuild"] = function() return false end, ["C_TradeSkillUI.IsNPCCrafting"] = function() return false end,
 	["C_TradeSkillUI.GetBaseProfessionInfo"] = function() return { professionID = 197, professionName = "Tailoring" } end,
@@ -273,15 +247,6 @@ local api = {
 	["C_TradeSkillUI.GetChildProfessionInfos"] = function() return { { professionID = 2900, expansionName = "Midnight", skillLevel = 80, maxSkillLevel = 100 } } end,
 	["C_TradeSkillUI.GetConcentrationCurrencyID"] = function() return 3000 end,
 	["C_Spell.GetSpellName"] = function(id) for _, r in ipairs(world.recipes) do if r.id == id then return r.name end end end,
-	IsTradeSkillLinked = function() return world.linked or false end, GetTradeSkillLine = function() return "Tailoring", 80, 100 end,
-	GetNumTradeSkills = function() return #world.classicRecipes end,
-	GetTradeSkillInfo = function(i) local r = world.classicRecipes[i] return r.name, r.header and "header" or "optimal", 0, not r.collapsed end,
-	GetTradeSkillItemLink = function(i) return world.link(world.classicRecipes[i].item) end,
-	GetTradeSkillRecipeLink = function(i) local r = world.classicRecipes[i] return ("|cffffd000|Henchant:%d|h[%s]|h|r"):format(r.id, r.name) end,
-	GetTradeSkillCooldown = function(i) return world.classicRecipes[i].cooldown end,
-	GetCraftDisplaySkillLine = function() return "Enchanting", 100, 300 end, GetNumCrafts = function() return 1 end,
-	GetCraftInfo = function() return "Enchant Bracer", "", "optimal", 0, true end, GetCraftItemLink = function() return "|cffffffff|Henchant:7418|h[Enchant Bracer]|h|r" end,
-	GetCraftRecipeLink = function() return "|cffffffff|Henchant:7418|h[Enchant Bracer]|h|r" end, GetCraftCooldown = function() end,
 
 	-- Lockouts, weekly, quests
 	RequestRaidInfo = function() W.Fire("UPDATE_INSTANCE_INFO") end, GetNumSavedInstances = function() return #world.locks end,
@@ -291,10 +256,9 @@ local api = {
 	["C_MythicPlus.GetOwnedKeystoneLevel"] = function() return world.key end, ["C_MythicPlus.GetOwnedKeystoneChallengeMapID"] = function() return 500 end,
 	["C_ChallengeMode.GetMapUIInfo"] = function() return "Windrunner Spire" end, ["C_ChallengeMode.GetOverallDungeonScore"] = function() return 2150 end,
 	["C_DateAndTime.GetSecondsUntilWeeklyReset"] = function() return 3 * 86400 end,
-	["C_QuestLog.GetNumQuestLogEntries"] = function() return #world.quests end, GetNumQuestLogEntries = function() return #world.quests end,
+	["C_QuestLog.GetNumQuestLogEntries"] = function() return #world.quests end,
 	["C_QuestLog.GetInfo"] = function(i) local q = world.quests[i] return { title = q.title, questID = q.id, level = 80, isHeader = q.header or false, isCollapsed = q.collapsed or false, isHidden = false, isTask = false } end,
 	["C_QuestLog.IsComplete"] = function(id) return id == 101 end,
-	GetQuestLogTitle = function(i) local q = world.quests[i] return q.title, 80, nil, q.header or false, q.collapsed or false, q.id == 101 and 1 or nil, 1, q.id end,
 
 	-- Text encoding is done by the Python side
 	["C_EncodingUtil.SerializeCBOR"] = function(v) return W.serialize(v) end, ["C_EncodingUtil.DeserializeCBOR"] = function(v) return W.deserialize(v) end,
@@ -304,7 +268,7 @@ local api = {
 for i, name in ipairs({ "Hated", "Hostile", "Unfriendly", "Neutral", "Friendly", "Honored", "Revered", "Exalted" }) do api["FACTION_STANDING_LABEL" .. i] = name end
 
 ---------------------------------------------------------------------------------------------
--- The addon's globals: standard Lua, plus whatever this version of the game really has
+-- The addon's globals: standard Lua, plus whatever the game really has
 
 local env = {}
 W.env = env
@@ -313,7 +277,7 @@ env.math = setmetatable({ atan2 = math.atan2 }, { __index = math })
 env._G = env
 
 -- Globals that are fine to find missing, because the addon tests for them.
-local OPTIONAL = { RetinueDB = true, LibStub = true, issecretvalue = true }
+local OPTIONAL = { RetinueDB = true, LibStub = true }
 for i = 1, 20 do OPTIONAL["ChatFrame" .. i] = true end
 
 for name, value in pairs(api) do
@@ -326,9 +290,8 @@ for name, value in pairs(api) do
 		env[name] = value
 	end
 end
--- Reaching for a missing function in one of the game's own tables is only a test for it.
 setmetatable(env, { __index = function(_, name)
-	if not OPTIONAL[name] and not anywhere[name] then W.missing[name] = (W.missing[name] or 0) + 1 end
+	if not OPTIONAL[name] and not has[name] then W.missing[name] = (W.missing[name] or 0) + 1 end
 	if has[name] and api[name] == nil and not OPTIONAL[name] then W.missing["(not simulated) " .. name] = 1 end
 end })
 

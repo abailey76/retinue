@@ -49,18 +49,4 @@ local function extend(tip, id)
 	if not ok then ns.errors.tooltip = tostring(err) end
 end
 
-if GameTooltip:HasScript("OnTooltipSetItem") then
-	for _, tip in ipairs({ GameTooltip, ItemRefTooltip }) do
-		local done   -- recipes fire this twice: for the recipe and for what it makes
-		tip:HookScript("OnTooltipSetItem", function(self)
-			if done then return end
-			done = true
-			local _, link = self:GetItem()
-			extend(self, link and C_Item.GetItemInfoInstant(link))
-			self:Show()
-		end)
-		tip:HookScript("OnTooltipCleared", function() done = nil end)
-	end
-else
-	TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tip, data) extend(tip, data.id) end)
-end
+TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tip, data) extend(tip, data.id) end)

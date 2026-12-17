@@ -9,21 +9,6 @@ body:
         Thanks for taking the time to report this. Please leave out anything you'd rather keep
         private, such as character names in screenshots.
 
-  - type: dropdown
-    id: game
-    attributes:
-      label: Game version
-      multiple: true
-      options:
-        - Retail
-        - WoW Forever
-        - Classic (progression)
-        - Classic Era
-        - Anniversary
-        - Titan Reforged
-    validations:
-      required: true
-
   - type: textarea
     id: steps
     attributes:

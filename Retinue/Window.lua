@@ -6,16 +6,7 @@ local PAD = 12
 
 local INK, INK_RAISED, PAGE, STRIPE = { 0.07, 0.10, 0.13 }, { 0.16, 0.23, 0.28 }, { 0.10, 0.14, 0.17 }, { 0.12, 0.17, 0.20 }
 
--- Each game version has its own accent, the same ones Satchel uses.
-local function accent()
-	local interface = select(4, GetBuildInfo())
-	if interface >= 100000 then return 0.16, 0.44, 0.75 end                          -- Retail: blue
-	if interface >= 16000 and interface < 17000 then return 0.64, 0.25, 0.66 end     -- Forever: magenta
-	if interface < 20000 then return 0.37, 0.33, 0.74 end                            -- Classic Era: violet
-	if interface < 30000 then return 0.12, 0.54, 0.65 end                            -- Anniversary: sea blue
-	if interface >= 38000 and interface < 40000 then return 0.36, 0.43, 0.49 end     -- Titan Reforged: slate
-	return 0.76, 0.20, 0.25                                                          -- Classic: crimson
-end
+local ACCENT = { 0.16, 0.44, 0.75 }   -- the blue Satchel uses for Retail
 
 local window, dialog
 local current, mode, searches = "characters", {}, {}
@@ -334,7 +325,7 @@ local function panel(name, width, height)
 	f:Hide()
 	fill(f, PAGE):SetAllPoints()
 	local strip = f:CreateTexture(nil, "BORDER")
-	strip:SetColorTexture(accent())
+	strip:SetColorTexture(unpack(ACCENT))
 	strip:SetPoint("TOPLEFT")
 	strip:SetPoint("TOPRIGHT")
 	strip:SetHeight(3)
@@ -368,7 +359,7 @@ local function build()
 		button.selected = fill(button, INK_RAISED, "BORDER")
 		button.selected:SetAllPoints()
 		button.bar = button:CreateTexture(nil, "ARTWORK")
-		button.bar:SetColorTexture(accent())
+		button.bar:SetColorTexture(unpack(ACCENT))
 		button.bar:SetPoint("TOPLEFT")
 		button.bar:SetPoint("BOTTOMLEFT")
 		button.bar:SetWidth(3)

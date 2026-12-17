@@ -1,8 +1,4 @@
 -- Collectors: read the game, write the current character's record.
---
--- There are two families of game API. Retail and WoW Forever share the modern one; the
--- Classic versions share the older one. Each collector picks by testing for the function it
--- needs, never by game version, so a new version that uses either family works unchanged.
 local _, ns = ...
 
 local MAX_GEAR_SLOT = 19
@@ -37,13 +33,11 @@ local function addItem(store, id, count, link, quality)
 	noteItem(id, link, quality)
 end
 
-local function readBag(store, bag, ignoreSpace)
+local function readBag(store, bag)
 	local size = C_Container.GetContainerNumSlots(bag) or 0
 	if size == 0 then return end
-	if not ignoreSpace then
-		store.size = store.size + size
-		store.free = store.free + (C_Container.GetContainerNumFreeSlots(bag) or 0)
-	end
+	store.size = store.size + size
+	store.free = store.free + (C_Container.GetContainerNumFreeSlots(bag) or 0)
 	for slot = 1, size do
 		local info = C_Container.GetContainerItemInfo(bag, slot)
 		if info and info.itemID then
@@ -104,15 +98,6 @@ function ns.Played()
 end
 
 local function specName()
-	-- Older talent trees read best as points per tree, for example 31/20/0.
-	if GetNumTalentTabs then
-		local points, total = {}, 0
-		for tab = 1, GetNumTalentTabs() or 0 do
-			local spent = select(7, C_SpecializationInfo.GetSpecializationInfo(tab)) or 0
-			points[tab], total = spent, total + spent
-		end
-		if total > 0 then return table.concat(points, "/") end
-	end
 	local index = C_SpecializationInfo.GetSpecialization()
 	return index and select(2, C_SpecializationInfo.GetSpecializationInfo(index)) or nil
 end
@@ -159,8 +144,7 @@ end)
 
 ns.Collector("bags", { "BAG_UPDATE_DELAYED" }, { login = true }, function(me)
 	local store = newStore()
-	for bag = 0, NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS do readBag(store, bag) end
-	if HasKey and HasKey() then readBag(store, Enum.BagIndex.Keyring, true) end
+	for bag = 0, NUM_TOTAL_EQUIPPED_BAG_SLOTS do readBag(store, bag) end
 	me.store.bags = store
 end)
 
@@ -176,18 +160,13 @@ end
 ns.Collector("bank", {
 	"BAG_UPDATE_DELAYED", "PLAYERBANKSLOTS_CHANGED", "PLAYER_ACCOUNT_BANK_TAB_SLOTS_CHANGED", "ACCOUNT_MONEY",
 }, { at = "bank" }, function(me)
-	if Enum.BagIndex.CharacterBankTab_1 then
-		me.store.bank = C_Bank.CanViewBank(Enum.BankType.Character) and readTabs("CharacterBankTab_") or me.store.bank
-		if C_Bank.CanViewBank(Enum.BankType.Account) then
-			local warband = bankRecord("warband", "Warband bank")
-			warband.money = C_Bank.FetchDepositedMoney(Enum.BankType.Account)
-			warband.store.bank = readTabs("AccountBankTab_") or warband.store.bank
-		end
-	else
-		local store = newStore()
-		readBag(store, Enum.BagIndex.Bank)
-		for i = 1, NUM_BANKBAGSLOTS do readBag(store, NUM_BAG_SLOTS + i) end
-		if store.size > 0 then me.store.bank = store end
+	if C_Bank.CanViewBank(Enum.BankType.Character) then
+		me.store.bank = readTabs("CharacterBankTab_") or me.store.bank
+	end
+	if C_Bank.CanViewBank(Enum.BankType.Account) then
+		local warband = bankRecord("warband", "Warband bank")
+		warband.money = C_Bank.FetchDepositedMoney(Enum.BankType.Account)
+		warband.store.bank = readTabs("AccountBankTab_") or warband.store.bank
 	end
 end)
 
@@ -292,7 +271,7 @@ end)
 ---------------------------------------------------------------------------------------------
 -- Auction house
 
--- The Classic auction house reports a band, not a time. This is the longest each can mean.
+-- Bids report a band, not a time. This is the longest each band can mean.
 local TIME_BANDS = { 1800, 7200, 43200, 172800 }
 
 local function saveAuctions(me, key, list)
@@ -306,77 +285,41 @@ local function saveAuctions(me, key, list)
 	end
 end
 
-if GetAuctionItemInfo then
-	local function read(me, kind, key)
-		local list = {}
-		for i = 1, GetNumAuctionItems(kind) do
-			local _, _, count, quality, _, _, _, minBid, _, buyout, bid, _, _, _, _, saleStatus, id = GetAuctionItemInfo(kind, i)
-			if id and id > 0 then
-				noteItem(id, GetAuctionItemLink(kind, i), quality)
-				list[#list + 1] = {
-					id = id, count = count, price = kind == "bidder" and bid or (buyout > 0 and buyout or minBid),
-					sold = saleStatus == 1 or nil, expires = GetServerTime() + (TIME_BANDS[GetAuctionItemTimeLeft(kind, i)] or 0),
-				}
-			end
+local function readAuctions(me, key, total, get)
+	local list = {}
+	for i = 1, total do
+		local a = get(i)
+		if a then
+			local id = a.itemKey.itemID
+			noteItem(id, a.itemLink)
+			list[#list + 1] = {
+				id = id, count = a.quantity or 1, price = a.buyoutAmount or a.bidAmount or a.minBid,
+				sold = a.status == Enum.AuctionStatus.Sold or nil,
+				expires = GetServerTime() + (a.timeLeftSeconds or TIME_BANDS[(a.timeLeft or 3) + 1]),
+			}
 		end
-		saveAuctions(me, key, list)
 	end
-	ns.Collector("auctions", { "AUCTION_OWNED_LIST_UPDATE" }, { at = "auction", waitForEvent = true },
-		function(me) read(me, "owner", "auctions") end)
-	ns.Collector("bids", { "AUCTION_BIDDER_LIST_UPDATE" }, { at = "auction", waitForEvent = true },
-		function(me) read(me, "bidder", "bids") end)
-else
-	local function read(me, key, total, get)
-		local list = {}
-		for i = 1, total do
-			local a = get(i)
-			if a then
-				local id = a.itemKey.itemID
-				noteItem(id, a.itemLink)
-				list[#list + 1] = {
-					id = id, count = a.quantity or 1, price = a.buyoutAmount or a.bidAmount or a.minBid,
-					sold = a.status == Enum.AuctionStatus.Sold or nil,
-					expires = GetServerTime() + (a.timeLeftSeconds or TIME_BANDS[(a.timeLeft or 3) + 1]),
-				}
-			end
-		end
-		saveAuctions(me, key, list)
-	end
-	ns.Collector("auctions", { "OWNED_AUCTIONS_UPDATED" }, { at = "auction", waitForEvent = true }, function(me)
-		read(me, "auctions", C_AuctionHouse.GetNumOwnedAuctions(), C_AuctionHouse.GetOwnedAuctionInfo)
-	end)
-	ns.Collector("bids", { "BIDS_UPDATED" }, { at = "auction", waitForEvent = true }, function(me)
-		read(me, "bids", C_AuctionHouse.GetNumBids(), C_AuctionHouse.GetBidInfo)
-	end)
+	saveAuctions(me, key, list)
 end
+ns.Collector("auctions", { "OWNED_AUCTIONS_UPDATED" }, { at = "auction", waitForEvent = true }, function(me)
+	readAuctions(me, "auctions", C_AuctionHouse.GetNumOwnedAuctions(), C_AuctionHouse.GetOwnedAuctionInfo)
+end)
+ns.Collector("bids", { "BIDS_UPDATED" }, { at = "auction", waitForEvent = true }, function(me)
+	readAuctions(me, "bids", C_AuctionHouse.GetNumBids(), C_AuctionHouse.GetBidInfo)
+end)
 
 ---------------------------------------------------------------------------------------------
 -- Currencies and reputations
 
 ns.Collector("currencies", { "CURRENCY_DISPLAY_UPDATE" }, { login = true }, function(me, db)
 	local found, collapsed = {}, false
-	if C_CurrencyInfo.GetCurrencyListSize then
-		for i = 1, C_CurrencyInfo.GetCurrencyListSize() do
-			local info = C_CurrencyInfo.GetCurrencyListInfo(i)
-			if info and info.isHeader then
-				collapsed = collapsed or not info.isHeaderExpanded
-			elseif info and info.currencyID then
-				found[info.currencyID] = info.quantity
-				db.currencies[info.currencyID] = { name = info.name, icon = info.iconFileID, wide = info.isAccountWide or nil }
-			end
-		end
-	else
-		for i = 1, GetCurrencyListSize() do
-			local name, isHeader, isExpanded, _, _, count, icon = GetCurrencyListInfo(i)
-			if isHeader then
-				collapsed = collapsed or not isExpanded
-			else
-				local id = tonumber((C_CurrencyInfo.GetCurrencyListLink(i) or ""):match("currency:(%d+)"))
-				if id then
-					found[id] = count
-					db.currencies[id] = { name = name, icon = icon }
-				end
-			end
+	for i = 1, C_CurrencyInfo.GetCurrencyListSize() do
+		local info = C_CurrencyInfo.GetCurrencyListInfo(i)
+		if info and info.isHeader then
+			collapsed = collapsed or not info.isHeaderExpanded
+		elseif info and info.currencyID then
+			found[info.currencyID] = info.quantity
+			db.currencies[info.currencyID] = { name = info.name, icon = info.iconFileID, wide = info.isAccountWide or nil }
 		end
 	end
 	me.currencies = keepHidden(me.currencies, found, collapsed)
@@ -399,7 +342,7 @@ local function refineStanding(id, rep)
 		rep.label, rep.rank = friend.reaction, friend.standing
 		rep.cur = friend.standing - (friend.reactionThreshold or 0)
 		rep.max = friend.nextThreshold and friend.nextThreshold - friend.reactionThreshold or 0
-	elseif C_MajorFactions and C_MajorFactions.GetMajorFactionData and C_Reputation.IsMajorFaction(id) then
+	elseif C_Reputation.IsMajorFaction(id) then
 		local major = C_MajorFactions.GetMajorFactionData(id)
 		if major then
 			rep.label, rep.rank = "Renown " .. major.renownLevel, 100 + major.renownLevel
@@ -417,26 +360,17 @@ end
 
 ns.Collector("reputations", { "UPDATE_FACTION", "MAJOR_FACTION_RENOWN_LEVEL_CHANGED" }, { login = true }, function(me, db)
 	local found, collapsed = {}, false
-	local function add(id, name, reaction, low, high, value, wide)
-		if not id or id == 0 then return end
-		db.factions[id] = { name = name, wide = wide or nil }
-		found[id] = refineStanding(id, { rank = reaction, cur = value - low, max = high - low })
-	end
-	if C_Reputation.GetNumFactions then
-		for i = 1, C_Reputation.GetNumFactions() do
-			local f = C_Reputation.GetFactionDataByIndex(i)
-			if f then
-				collapsed = collapsed or (f.isHeader and f.isCollapsed)
-				if not f.isHeader or f.isHeaderWithRep then
-					add(f.factionID, f.name, f.reaction, f.currentReactionThreshold, f.nextReactionThreshold, f.currentStanding, f.isAccountWide)
-				end
+	for i = 1, C_Reputation.GetNumFactions() do
+		local f = C_Reputation.GetFactionDataByIndex(i)
+		if f then
+			collapsed = collapsed or (f.isHeader and f.isCollapsed)
+			if (f.factionID or 0) > 0 and (not f.isHeader or f.isHeaderWithRep) then
+				local low = f.currentReactionThreshold
+				db.factions[f.factionID] = { name = f.name, wide = f.isAccountWide or nil }
+				found[f.factionID] = refineStanding(f.factionID, {
+					rank = f.reaction, cur = f.currentStanding - low, max = f.nextReactionThreshold - low,
+				})
 			end
-		end
-	else
-		for i = 1, GetNumFactions() do
-			local name, _, reaction, low, high, value, _, _, isHeader, isCollapsed, hasRep, _, _, id = GetFactionInfo(i)
-			collapsed = collapsed or (isHeader and isCollapsed)
-			if name and (not isHeader or hasRep) then add(id, name, reaction, low, high, value) end
 		end
 	end
 	me.reps = keepHidden(me.reps, found, collapsed)
@@ -445,37 +379,29 @@ end)
 ---------------------------------------------------------------------------------------------
 -- Professions. Skill levels are always readable; recipes only while a profession is open.
 
+-- Calls fn(name, icon, rank, max, skillLine, isPrimary) for each profession.
+local function eachProfession(fn)
+	local slots = { GetProfessions() }   -- has gaps: an empty slot is nil
+	for position = 1, 5 do
+		if slots[position] then
+			local name, icon, rank, max, _, _, skillLine = GetProfessionInfo(slots[position])
+			if name then fn(name, icon, rank, max, skillLine, position <= 2) end
+		end
+	end
+end
+
 ns.Collector("professions", { "SKILL_LINES_CHANGED" }, { login = true }, function(me)
-	local found, collapsed = {}, false
-	local function add(name, rank, max, icon, primary)
+	local found = {}
+	eachProfession(function(name, icon, rank, max, _, primary)
 		local old = me.profs[name] or {}
 		found[name] = { rank = rank, max = max, icon = icon, primary = primary or nil, tiers = old.tiers, scanned = old.scanned }
-	end
-	if GetSkillLineInfo then
-		local function plain(text) return text and text:gsub("[:：]%s*$", "") end
-		local section
-		for i = 1, GetNumSkillLines() do
-			local name, isHeader, isExpanded, rank, _, _, max = GetSkillLineInfo(i)
-			if isHeader then
-				section = plain(name)
-				collapsed = collapsed or not isExpanded
-			elseif section == plain(TRADE_SKILLS) or section == plain(SECONDARY_SKILLS) then
-				add(name, rank, max, nil, section == plain(TRADE_SKILLS))
-			end
+	end)
+	if not next(found) then return end   -- more likely not loaded yet than all unlearned
+	me.profs = found
+	for _, records in ipairs({ me.recipes, me.concentration or {} }) do   -- unlearned a profession
+		for name in pairs(records) do
+			if not found[name] then records[name] = nil end
 		end
-	end
-	if not next(found) then
-		local slots = { GetProfessions() }
-		for position = 1, 6 do
-			if slots[position] then
-				local name, icon, rank, max = GetProfessionInfo(slots[position])
-				if name then add(name, rank, max, icon, position <= 2) end
-			end
-		end
-	end
-	me.profs = keepHidden(me.profs, found, collapsed)
-	for name in pairs(me.recipes) do   -- unlearned a profession
-		if not me.profs[name] then me.recipes[name] = nil end
 	end
 end)
 
@@ -493,88 +419,46 @@ local function saveRecipes(me, db, profession, list)
 	me.profs[profession].scanned = GetServerTime()
 end
 
-if C_TradeSkillUI.GetAllRecipeIDs then
-	ns.Collector("recipes", { "TRADE_SKILL_LIST_UPDATE", "NEW_RECIPE_LEARNED" }, {}, function(me, db)
-		if not C_TradeSkillUI.IsTradeSkillReady() or C_TradeSkillUI.IsTradeSkillLinked()
-			or C_TradeSkillUI.IsTradeSkillGuild() or C_TradeSkillUI.IsNPCCrafting() then return end
-		local base, profession = C_TradeSkillUI.GetBaseProfessionInfo(), nil
-		local slots = { GetProfessions() }
-		for position = 1, 6 do
-			if slots[position] then
-				local name, _, _, _, _, _, skillLine = GetProfessionInfo(slots[position])
-				if base and skillLine == base.professionID then profession = name end
-			end
-		end
-		if not profession or not me.profs[profession] then return end
-
-		local list, all = {}, {}
-		for _, id in ipairs(C_TradeSkillUI.GetAllRecipeIDs()) do
-			local info = C_TradeSkillUI.GetRecipeInfo(id)
-			if info and info.learned then
-				local old, item = db.recipes[id], nil
-				if not (old and old.item) then
-					local schematic = C_TradeSkillUI.GetRecipeSchematic(id, false)
-					item = schematic and schematic.outputItemID
-				end
-				list[#list + 1] = { id = id, name = info.name, item = item, cooldown = C_TradeSkillUI.GetRecipeCooldown(id) }
-			end
-			if info and not info.isDummyRecipe then all[#all + 1] = id end
-		end
-		if #all == 0 then return end
-		saveRecipes(me, db, profession, list)
-		db.catalog[profession] = all   -- lets the Missing view list recipes nobody knows yet
-
-		local tiers = {}
-		for _, child in ipairs(C_TradeSkillUI.GetChildProfessionInfos() or {}) do
-			if (child.maxSkillLevel or 0) > 0 then
-				tiers[#tiers + 1] = { name = child.expansionName or child.professionName, rank = child.skillLevel, max = child.maxSkillLevel }
-				local currency = C_TradeSkillUI.GetConcentrationCurrencyID(child.professionID)
-				if currency and currency > 0 then
-					me.concentration = me.concentration or {}
-					me.concentration[profession] = { currency = currency }
-					ns.Mark("currencies")
-				end
-			end
-		end
-		me.profs[profession].tiers = tiers
+ns.Collector("recipes", { "TRADE_SKILL_LIST_UPDATE", "NEW_RECIPE_LEARNED" }, {}, function(me, db)
+	if not C_TradeSkillUI.IsTradeSkillReady() or C_TradeSkillUI.IsTradeSkillLinked()
+		or C_TradeSkillUI.IsTradeSkillGuild() or C_TradeSkillUI.IsNPCCrafting() then return end
+	local base, profession = C_TradeSkillUI.GetBaseProfessionInfo(), nil
+	eachProfession(function(name, _, _, _, skillLine)
+		if base and skillLine == base.professionID then profession = name end
 	end)
-end
+	if not profession or not me.profs[profession] then return end
 
-if GetTradeSkillInfo then
-	local function read(me, db, profession, total, get)
-		if not profession or not me.profs[profession] then return end
-		local list, collapsed = {}, false
-		for i = 1, total do
-			local name, kind, isExpanded, link, recipeLink, cooldown = get(i)
-			if kind == "header" or kind == "subheader" then
-				collapsed = collapsed or not isExpanded
-			elseif name then
-				local item = tonumber((link or ""):match("item:(%d+)"))
-				local id = tonumber((recipeLink or link or ""):match("enchant:(%d+)") or (recipeLink or ""):match("spell:(%d+)"))
-				if id then list[#list + 1] = { id = id, name = name, item = item, cooldown = cooldown } end
+	local list, all = {}, {}
+	for _, id in ipairs(C_TradeSkillUI.GetAllRecipeIDs()) do
+		local info = C_TradeSkillUI.GetRecipeInfo(id)
+		if info and info.learned then
+			local old, item = db.recipes[id], nil
+			if not (old and old.item) then
+				local schematic = C_TradeSkillUI.GetRecipeSchematic(id, false)
+				item = schematic and schematic.outputItemID
 			end
+			list[#list + 1] = { id = id, name = info.name, item = item, cooldown = C_TradeSkillUI.GetRecipeCooldown(id) }
 		end
-		local before = me.recipes[profession]
-		saveRecipes(me, db, profession, list)
-		me.recipes[profession] = keepHidden(before, me.recipes[profession], collapsed)
+		if info and not info.isDummyRecipe then all[#all + 1] = id end
 	end
-	ns.Collector("recipes", { "TRADE_SKILL_SHOW", "TRADE_SKILL_UPDATE" }, {}, function(me, db)
-		if IsTradeSkillLinked() then return end
-		read(me, db, (GetTradeSkillLine()), GetNumTradeSkills(), function(i)
-			local name, kind, _, isExpanded = GetTradeSkillInfo(i)
-			if kind == "header" or kind == "subheader" then return name, kind, isExpanded end
-			return name, kind, isExpanded, GetTradeSkillItemLink(i), GetTradeSkillRecipeLink(i), GetTradeSkillCooldown(i)
-		end)
-	end)
-	-- Enchanting has its own window in the oldest versions.
-	ns.Collector("crafts", { "CRAFT_SHOW", "CRAFT_UPDATE" }, {}, function(me, db)
-		read(me, db, (GetCraftDisplaySkillLine()), GetNumCrafts(), function(i)
-			local name, _, kind, _, isExpanded = GetCraftInfo(i)
-			if kind == "header" then return name, kind, isExpanded end
-			return name, kind, isExpanded, GetCraftItemLink(i), GetCraftRecipeLink(i), GetCraftCooldown(i)
-		end)
-	end)
-end
+	if #all == 0 then return end
+	saveRecipes(me, db, profession, list)
+	db.catalog[profession] = all   -- lets the Missing view list recipes nobody knows yet
+
+	local tiers = {}
+	for _, child in ipairs(C_TradeSkillUI.GetChildProfessionInfos() or {}) do
+		if (child.maxSkillLevel or 0) > 0 then
+			tiers[#tiers + 1] = { name = child.expansionName or child.professionName, rank = child.skillLevel, max = child.maxSkillLevel }
+			local currency = C_TradeSkillUI.GetConcentrationCurrencyID(child.professionID)
+			if currency and currency > 0 then
+				me.concentration = me.concentration or {}
+				me.concentration[profession] = { currency = currency }
+				ns.Mark("currencies")
+			end
+		end
+	end
+	me.profs[profession].tiers = tiers
+end)
 
 ---------------------------------------------------------------------------------------------
 -- Lockouts, weekly progress and quests
@@ -598,45 +482,32 @@ for _, event in ipairs({ "BOSS_KILL", "ENCOUNTER_END" }) do
 	ns.On(event, function() C_Timer.After(5, RequestRaidInfo) end)
 end
 
-if C_WeeklyRewards and C_WeeklyRewards.GetActivities then
-	ns.Collector("weekly", { "WEEKLY_REWARDS_UPDATE", "CHALLENGE_MODE_MAPS_UPDATE", "BAG_UPDATE_DELAYED" }, { login = true }, function(me)
-		local vault = {}
-		for _, a in ipairs(C_WeeklyRewards.GetActivities() or {}) do
-			vault[a.type] = vault[a.type] or {}
-			vault[a.type][a.index] = { progress = a.progress, threshold = a.threshold, level = a.level }
-		end
-		local level = C_MythicPlus.GetOwnedKeystoneLevel()
-		local map = C_MythicPlus.GetOwnedKeystoneChallengeMapID()
-		me.weekly = {
-			vault = vault,
-			claim = C_WeeklyRewards.HasAvailableRewards() or nil,
-			keyLevel = level,
-			keyName = map and C_ChallengeMode.GetMapUIInfo(map) or nil,
-			rating = C_ChallengeMode.GetOverallDungeonScore(),
-			resets = GetServerTime() + C_DateAndTime.GetSecondsUntilWeeklyReset(),
-		}
-	end)
-end
+ns.Collector("weekly", { "WEEKLY_REWARDS_UPDATE", "CHALLENGE_MODE_MAPS_UPDATE", "BAG_UPDATE_DELAYED" }, { login = true }, function(me)
+	local vault = {}
+	for _, a in ipairs(C_WeeklyRewards.GetActivities() or {}) do
+		vault[a.type] = vault[a.type] or {}
+		vault[a.type][a.index] = { progress = a.progress, threshold = a.threshold, level = a.level }
+	end
+	local level = C_MythicPlus.GetOwnedKeystoneLevel()
+	local map = C_MythicPlus.GetOwnedKeystoneChallengeMapID()
+	me.weekly = {
+		vault = vault,
+		claim = C_WeeklyRewards.HasAvailableRewards() or nil,
+		keyLevel = level,
+		keyName = map and C_ChallengeMode.GetMapUIInfo(map) or nil,
+		rating = C_ChallengeMode.GetOverallDungeonScore(),
+		resets = GetServerTime() + C_DateAndTime.GetSecondsUntilWeeklyReset(),
+	}
+end)
 
 ns.Collector("quests", { "QUEST_LOG_UPDATE" }, { login = true }, function(me)
 	local found, collapsed = {}, false
-	if C_QuestLog.GetInfo then
-		for i = 1, C_QuestLog.GetNumQuestLogEntries() do
-			local q = C_QuestLog.GetInfo(i)
-			if q and q.isHeader then
-				collapsed = collapsed or q.isCollapsed
-			elseif q and not q.isHidden and not q.isTask then
-				found[q.questID] = { title = q.title, level = q.level, done = C_QuestLog.IsComplete(q.questID) or nil }
-			end
-		end
-	else
-		for i = 1, GetNumQuestLogEntries() do
-			local title, level, _, isHeader, isCollapsed, isComplete, _, id = GetQuestLogTitle(i)
-			if isHeader then
-				collapsed = collapsed or isCollapsed
-			elseif title then
-				found[id] = { title = title, level = level, done = isComplete == 1 or nil }
-			end
+	for i = 1, C_QuestLog.GetNumQuestLogEntries() do
+		local q = C_QuestLog.GetInfo(i)
+		if q and q.isHeader then
+			collapsed = collapsed or q.isCollapsed
+		elseif q and not q.isHidden and not q.isTask then
+			found[q.questID] = { title = q.title, level = q.level, done = C_QuestLog.IsComplete(q.questID) or nil }
 		end
 	end
 	me.quests = keepHidden(me.quests, found, collapsed)

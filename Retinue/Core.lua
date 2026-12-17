@@ -12,7 +12,7 @@ ns.errors = {}
 
 -- Since patch 12.0 some values can be "secret" to addons during combat. Comparing or storing
 -- one raises an error, so anything that might be secret is tested with this first.
-ns.IsSecret = issecretvalue or function() return false end
+ns.IsSecret = issecretvalue
 
 local DEFAULTS = {
 	tooltipCounts = true,   -- item counts in tooltips
@@ -32,7 +32,7 @@ local DEFAULTS = {
 local frame = CreateFrame("Frame")
 local handlers = {}
 
--- Game versions differ in which events exist, and registering an unknown one is an error.
+-- Registering an event a patch has removed is an error. Losing one event beats losing the addon.
 function ns.On(event, fn)
 	if not handlers[event] then
 		if not pcall(frame.RegisterEvent, frame, event) then return end
@@ -53,27 +53,18 @@ local PLACES = {
 }
 local placeByType = {}
 for name, place in pairs(PLACES) do
-	local id = Enum.PlayerInteractionType[name]
-	if id then placeByType[id] = place end
+	placeByType[Enum.PlayerInteractionType[name]] = place
 end
-local function arrive(place)
-	if not place or ns.at[place] then return end
-	ns.at[place] = true
-	ns.MarkPlace(place)
-end
-local function leave(place)
-	if place then ns.at[place] = nil end
-end
-ns.On("PLAYER_INTERACTION_MANAGER_FRAME_SHOW", function(kind) arrive(placeByType[kind]) end)
-ns.On("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", function(kind) leave(placeByType[kind]) end)
--- Classic windows still announce themselves with their own events, so listen for both.
-for place, events in pairs({
-	bank = { "BANKFRAME_OPENED", "BANKFRAME_CLOSED" }, guildbank = { "GUILDBANKFRAME_OPENED", "GUILDBANKFRAME_CLOSED" },
-	mail = { "MAIL_SHOW", "MAIL_CLOSED" }, auction = { "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED" },
-}) do
-	ns.On(events[1], function() arrive(place) end)
-	ns.On(events[2], function() leave(place) end)
-end
+ns.On("PLAYER_INTERACTION_MANAGER_FRAME_SHOW", function(kind)
+	local place = placeByType[kind]
+	if place and not ns.at[place] then
+		ns.at[place] = true
+		ns.MarkPlace(place)
+	end
+end)
+ns.On("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", function(kind)
+	if placeByType[kind] then ns.at[placeByType[kind]] = nil end
+end)
 
 ---------------------------------------------------------------------------------------------
 -- Collection queue

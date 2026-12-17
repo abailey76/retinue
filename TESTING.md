@@ -8,12 +8,12 @@ so expect rough edges. Your reports are what make it better.
 1. Close World of Warcraft.
 2. Download `Retinue-….zip` from [Releases](https://github.com/abailey76/retinue/releases) and
    unzip it.
-3. Move the `Retinue` folder into `Interface/AddOns` inside the folder for your version of the game:
-   `_retail_` for Retail, `_classic_era_` for Classic Era, and so on. You should end up with
+3. Move the `Retinue` folder into `_retail_/Interface/AddOns` inside your World of Warcraft folder.
+   You should end up with
    `Interface/AddOns/Retinue/Retinue.toc`.
 4. Start the game and check that Retinue is ticked under **AddOns** on the character screen.
 
-It's safe to run alongside Altoholic. They don't share any data.
+Retinue is for Retail only. It's safe to run alongside Altoholic. They don't share any data.
 
 To see errors as they happen, type `/console scriptErrors 1` once.
 
@@ -23,15 +23,15 @@ Even one item is useful. The first five matter most, because only the real game 
 
 1. **It opens.** Type `/ret`. Does the window appear, and does each page on the left open?
 2. **Your character.** On Characters, are the level, item level, gold, rested XP and played time right?
-3. **Bank.** Visit your bank, close it, then search Items for something you keep there. On Retail, try
-   the Warband bank too. Is it all still there after `/reload`?
+3. **Banks.** Visit your bank and Warband bank, close them, then search Items for something you keep in
+   each. Is it all still there after `/reload`?
 4. **Tooltips.** Point at an item several characters have. Are the counts right? Try it in combat too.
 5. **The error report.** Type `/ret report`. Does every line say "ok"?
 6. **Mail.** Open a mailbox with something in it, then look at Timers. Send an item to another of your
    characters. Does it show up for them straight away?
 7. **Professions.** Open each profession window once, then look at Known recipes and Missing recipes.
 8. **Auctions.** Open your own auctions at the auction house, then look at Timers.
-9. **Weekly (Retail).** Do the Great Vault, keystone and lockouts match the game?
+9. **Weekly.** Do the Great Vault, keystone and lockouts match the game?
 10. **Guild bank.** Open it once. Do all the tabs you can see turn up in Items?
 11. **Two accounts.** Export on one account and import on the other.
 

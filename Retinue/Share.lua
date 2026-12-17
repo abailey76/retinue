@@ -104,7 +104,7 @@ end
 local PREFIX = "RETINUE1:"
 
 function ns.Export()
-	local payload = { game = WOW_PROJECT_ID, chars = {}, lookups = {} }
+	local payload = { chars = {}, lookups = {} }
 	for guid, char in pairs(ns.db.chars) do
 		if not char.from and not char.hidden then payload.chars[guid] = clean(char, CHARACTER) end
 	end
@@ -139,7 +139,6 @@ function ns.Import(text, label)
 	if not ok or type(payload) ~= "table" or type(payload.chars) ~= "table" then
 		return nil, "The text is damaged or incomplete. Copy all of it and try again."
 	end
-	if payload.game ~= WOW_PROJECT_ID then return nil, "That text comes from a different version of the game." end
 
 	local added = 0
 	for guid, raw in pairs(payload.chars) do

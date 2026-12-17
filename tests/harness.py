@@ -8,7 +8,6 @@ from lupa import lua51
 HERE = Path(__file__).parent
 ADDON = HERE.parent / "Retinue"
 API = json.loads((HERE / "api.json").read_text())
-VERSIONS = list(API)
 FILES = [line.strip() for line in (ADDON / "Retinue.toc").read_text().splitlines() if line.strip().endswith(".lua")]
 
 WORLD = """
@@ -28,9 +27,7 @@ world.guildbank = { [1] = { [3] = { 2589, 200 } } }
 world.inbox, world.sending, world.auctions = {}, {}, {}
 world.currencies = { { name = "Midnight", header = true }, { name = "Voidlight Marl", id = 3316, n = 750 }, { name = "Warband Coin", id = 9, n = 40, wide = true } }
 world.factions = { { name = "Midnight", header = true }, { name = "Silvermoon Court", id = 2600, reaction = 5, value = 1200 }, { name = "The Anglers", id = 2640, reaction = 6, value = 10 } }
-world.skills = { { "Professions", header = true }, { "Tailoring", 80, 100 }, { "Enchanting", 100, 300 }, { "Secondary Skills", header = true }, { "Cooking", 50, 75 }, { "Weapon Skills", header = true }, { "Staves", 5, 5 } }
 world.recipes = { { id = 18405, name = "Runecloth Bag", item = 14046 }, { id = 12065, name = "Mageweave Bag", item = 10050, learned = true, cooldown = 7200 } }
-world.classicRecipes = { { name = "Bags", header = true }, { id = 12065, name = "Mageweave Bag", item = 10050, cooldown = 7200 } }
 world.locks = { { name = "The Voidspire", reset = 200000, done = 3 }, { name = "Old Raid", reset = 0, done = 0 } }
 world.vault = { { type = 1, index = 1, threshold = 1, progress = 4, level = 10 }, { type = 1, index = 2, threshold = 4, progress = 4, level = 8 }, { type = 1, index = 3, threshold = 8, progress = 4, level = 0 }, { type = 3, index = 1, threshold = 2, progress = 1, level = 0 } }
 world.key = 12
@@ -39,13 +36,11 @@ world.quests = { { title = "Eversong", header = true }, { title = "A Light in th
 
 
 class Client:
-    def __init__(self, version="live", saved=None):
-        self.version = version
+    def __init__(self, saved=None):
         self.lua = lua51.LuaRuntime(unpack_returned_tuples=True, encoding="latin-1")
         as_set = self.lua.eval("function(s) local t = {} for w in s:gmatch('%S+') do t[w] = true end return t end")
         load = self.lua.eval("function(path, ...) return assert(loadfile(path))(...) end")
-        self.w = load(str(HERE / "wow.lua"), version, as_set(" ".join(API[version]["names"])), as_set(" ".join(API[version]["methods"])),
-                      as_set(" ".join(n for v in API.values() for n in v["names"])))
+        self.w = load(str(HERE / "wow.lua"), as_set(" ".join(API["names"])), as_set(" ".join(API["methods"])))
         self.env, self.world = self.w.env, self.w.world
         self.run(WORLD, self.world)
         # A stand-in for the game's serializer that keeps only plain data, as the real one does.

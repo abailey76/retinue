@@ -1,4 +1,4 @@
-## Interface: 120107, 16001, 50504, 38002, 20506, 11509
+## Interface: 120107
 ## Title: Retinue
 ## Notes: Every character you play, in one window: items, gold, gear, professions, mail, lockouts and more.
 ## Author: Retinue contributors

@@ -7,16 +7,13 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
-from harness import ADDON, API, FILES, VERSIONS, Client  # noqa: E402
+from harness import ADDON, API, FILES, Client  # noqa: E402
 import update_api  # noqa: E402
 
-MODERN = ["live", "forever"]
-CLASSIC = [v for v in VERSIONS if v not in MODERN]
 
-
-@pytest.fixture(params=VERSIONS)
-def client(request):
-    c = Client(request.param).login()
+@pytest.fixture
+def client():
+    c = Client().login()
     yield c
     errors, missing = c.problems()
     assert errors == {} and missing == {}
@@ -25,7 +22,7 @@ def client(request):
 def alt(c, guid="Player-1-0002", name="Borin", realm="Stormrage", cls="WARRIOR"):
     """Logs out and in again as another character, keeping the saved data."""
     saved = c.logout()
-    d = Client(c.version, saved)
+    d = Client(saved)
     d.world.guid, d.world.name, d.world.realm, d.world["class"] = guid, name, realm, cls
     return d
 
@@ -35,7 +32,7 @@ def alt(c, guid="Player-1-0002", name="Borin", realm="Stormrage", cls="WARRIOR")
 def test_login_records_the_character(client):
     me = client.ns.me
     assert (me.name, me.realm, me["class"], me.level, me.money) == ("Aldra", "Stormrage", "MAGE", 85, 12345678)
-    assert me.played >= 360000
+    assert me.played >= 360000 and me.spec == "Fire"
     assert me.store.bags["items"][2589] == 20
     assert me.store.bags.free == 37 and me.store.bags.size == 40
     assert me.gear[16].ilvl == 260
@@ -46,28 +43,19 @@ def test_login_records_the_character(client):
     assert client.env.ChatFrame1.events.TIME_PLAYED_MSG
 
 
-def test_spec_is_points_in_old_trees_and_a_name_elsewhere():
-    assert Client("classic_era").login().ns.me.spec == "31/20/0"
-    assert Client("live").login().ns.me.spec == "Fire"
-    assert Client("classic").login().ns.me.spec == "Fire"
-
-
 def test_bank_is_only_read_while_open(client):
-    bag = 6
-    client.do(f"world.bags[{bag}] = {{ [1] = {{ 2592, 40 }} }} world.bags[-1] = {{ [1] = {{ 2592, 5 }} }} world.bags[15] = {{ [1] = {{ 10050, 2 }} }}")
+    client.do("world.bags[6] = { [1] = { 2592, 40 } } world.bags[15] = { [1] = { 10050, 2 } }")
     client.w.Fire("BAG_UPDATE_DELAYED")
     client.w.Advance(1)
     assert client.ns.me.store.bank is None
     client.w.Visit("Banker")
-    expected = 40 if client.version in MODERN else 45
-    assert client.ns.me.store.bank["items"][2592] == expected
-    if client.version in MODERN:
-        assert client.ns.db.banks.warband.store.bank["items"][10050] == 2
-        assert client.ns.db.banks.warband.money == 5000000
+    assert client.ns.me.store.bank["items"][2592] == 40
+    assert client.ns.db.banks.warband.store.bank["items"][10050] == 2
+    assert client.ns.db.banks.warband.money == 5000000
     # Leaving the bank must not wipe it.
     client.w.Fire("BAG_UPDATE_DELAYED")
     client.w.Advance(1)
-    assert client.ns.me.store.bank["items"][2592] == expected
+    assert client.ns.me.store.bank["items"][2592] == 40
 
 
 def test_mail(client):
@@ -107,8 +95,7 @@ def test_mail_to_your_own_character(client):
 
 def test_auctions(client):
     client.do("world.auctions = { { 2592, 20, 30000 }, { 10050, 1, 99999, sold = true } }")
-    event = "OWNED_AUCTIONS_UPDATED" if client.version in MODERN else "AUCTION_OWNED_LIST_UPDATE"
-    client.w.Visit("Auctioneer", lambda: client.w.Fire(event))
+    client.w.Visit("Auctioneer", lambda: client.w.Fire("OWNED_AUCTIONS_UPDATED"))
     me = client.ns.me
     assert me.store.auctions["items"][2592] == 20 and me.store.auctions["items"][10050] is None
     rows = client.rows("timers", mode="Auctions and bids")
@@ -145,19 +132,17 @@ def test_reputations(client):
     reps = client.ns.me.reps
     assert reps[2640].label == "Good Friend"
     rows = {r[0]: r for r in client.rows("reputations")}
-    assert rows["Silvermoon Court"][1] == ("Renown 14" if client.version in MODERN else "Friendly")
+    assert rows["Silvermoon Court"][1] == "Renown 14"
 
 
 def open_profession(c):
-    for event in ("TRADE_SKILL_LIST_UPDATE", "TRADE_SKILL_SHOW"):
-        c.w.Fire(event)
+    c.w.Fire("TRADE_SKILL_LIST_UPDATE")
     c.w.Advance(1)
 
 
 def test_professions_and_recipes(client):
     profs = client.ns.me.profs
     assert profs.Tailoring.rank == 80 and profs.Tailoring.primary and profs.Cooking
-    assert profs.Staves is None
     open_profession(client)
     assert client.ns.me.recipes.Tailoring[12065]
     assert client.ns.me.recipes.Tailoring[18405] is None
@@ -165,12 +150,24 @@ def test_professions_and_recipes(client):
     assert client.rows("professions", mode="Known recipes")[0][:2] == ["Mageweave Bag", "Tailoring"]
     assert len(client.rows("timers", mode="Crafting")) >= 1
     assert "Crafted by Aldra" in client.tooltip(10050)
-    if client.version in MODERN:
-        missing = client.rows("professions", mode="Missing recipes")
-        assert [r[0] for r in missing] == ["Runecloth Bag"] and "Aldra" in missing[0][2]
-        assert "Not known by Aldra" in client.tooltip(14468)
-        skills = client.rows("professions", search="tailoring", mode="Skills")
-        assert skills[0][4] == "400/1000"
+    missing = client.rows("professions", mode="Missing recipes")
+    assert [r[0] for r in missing] == ["Runecloth Bag"] and "Aldra" in missing[0][2]
+    assert "Not known by Aldra" in client.tooltip(14468)
+    skills = client.rows("professions", search="tailoring", mode="Skills")
+    assert skills[0][4] == "400/1000"
+
+
+def test_professions_not_loaded_yet_does_not_erase_them(client):
+    open_profession(client)
+    client.do("W.realProfessions = W.env.GetProfessions W.env.GetProfessions = function() end")
+    client.w.Fire("SKILL_LINES_CHANGED")
+    client.w.Advance(1)
+    assert client.ns.me.recipes.Tailoring[12065]
+    # Really dropping one profession does clear it.
+    client.do("W.env.GetProfessions = function() return nil, nil, nil, 4, 5 end")
+    client.w.Fire("SKILL_LINES_CHANGED")
+    client.w.Advance(1)
+    assert client.ns.me.recipes.Tailoring is None and client.ns.me.profs.Cooking
 
 
 def test_someone_elses_linked_profession_is_ignored(client):
@@ -179,39 +176,19 @@ def test_someone_elses_linked_profession_is_ignored(client):
     assert client.ns.me.recipes.Tailoring is None
 
 
-@pytest.mark.parametrize("version", CLASSIC)
-def test_enchanting_window(version):
-    c = Client(version).login()
-    c.w.Fire("CRAFT_SHOW")
-    c.w.Advance(1)
-    if c.ns.me.profs.Enchanting:
-        assert c.ns.me.recipes.Enchanting[7418]
-    assert c.problems() == ({}, {})
-
-
-def test_weekly():
-    for version in MODERN:
-        c = Client(version).login()
-        row = c.rows("weekly")[0]
-        assert row[2].startswith("2/3") and row[4] == "+12 Windrunner Spire" and row[5] == "2150"
-        # After the reset: the key is gone and the earned reward is waiting.
-        c = alt(c).login()
-        c.w.Advance(4 * 86400)
-        c.do("ns.Touch()")
-        row = next(r for r in c.rows("weekly") if r[0] == "Aldra")
-        assert row[4] == "-" and row[6] == "Waiting" and row[2] == "-"
-        assert c.problems() == ({}, {})
+def test_weekly(client):
+    row = client.rows("weekly")[0]
+    assert row[2].startswith("2/3") and row[4] == "+12 Windrunner Spire" and row[5] == "2150"
+    # After the reset: the key is gone and the earned reward is waiting.
+    d = alt(client).login()
+    d.w.Advance(4 * 86400)
+    d.do("ns.Touch()")
+    row = next(r for r in d.rows("weekly") if r[0] == "Aldra")
+    assert row[4] == "-" and row[6] == "Waiting" and row[2] == "-"
+    assert d.problems() == ({}, {})
 
 
 # --- What gets shown
-
-def test_classic_windows_count_as_places():
-    c = Client("classic_era").login()
-    c.do("world.bags[-1] = { [1] = { 2592, 5 } } W.atBank = true")
-    c.w.Fire("BANKFRAME_OPENED")
-    c.w.Advance(1)
-    assert c.ns.me.store.bank["items"][2592] == 5
-
 
 def test_every_view_draws(client):
     client.w.Visit("GuildBanker")
@@ -230,7 +207,7 @@ def test_every_view_draws(client):
             client.do("""local w = W.env.RetinueWindow
                 for _, b in ipairs(W.DrawList(w.list, 20)) do if b.row then b.scripts.OnEnter(b) b.scripts.OnClick(b, 'RightButton') end end""")
     nav = sum(1 for b in client.env.RetinueWindow.nav.values() if b.shown)
-    assert nav == (10 if client.version in MODERN else 9)
+    assert nav == 10
 
 
 def test_totals_and_tooltip_across_characters(client):
@@ -302,7 +279,7 @@ def test_export_and_import(client):
     open_profession(client)
     client.do("ns.me.group = 'Mains'")
     text = client.ns.Export()
-    other = Client(client.version)
+    other = Client()
     other.world.guid, other.world.name = "Player-1-0099", "Corin"
     other.login()
     added = other.ns.Import(text)
@@ -367,8 +344,7 @@ def test_schema_covers_everything_recorded(client):
     client.do("world.inbox = { { sender = 'x', subject = 'y', money = 0, cod = 0, days = 20, items = { { 2592, 1 } } } } world.auctions = { { 2592, 20, 30000 } }")
     client.w.Visit("Banker")
     client.w.Visit("MailInfo", lambda: client.w.Fire("MAIL_INBOX_UPDATE"))
-    for event in ("OWNED_AUCTIONS_UPDATED", "AUCTION_OWNED_LIST_UPDATE"):
-        client.w.Visit("Auctioneer", lambda: client.w.Fire(event))
+    client.w.Visit("Auctioneer", lambda: client.w.Fire("OWNED_AUCTIONS_UPDATED"))
     open_profession(client)
     lost = client.lua.eval("""function(ns)
         local lost = {}
@@ -440,7 +416,7 @@ def test_every_file_is_listed():
 def test_api_list_is_up_to_date():
     """Fails when the code uses a game function that update_api.py hasn't checked yet."""
     names, _ = update_api.names_used()
-    known = set().union(*(set(v["names"]) for v in API.values()))
+    known = set(API["names"])
     namespaced = {n for n in names if re.match(r"(C_\w+|Enum|MenuUtil|ScrollUtil|TooltipDataProcessor)\.\w+", n) and n.count(".") >= 1}
     leaf = {n for n in namespaced if not any(o.startswith(n + ".") for o in namespaced)}
     assert sorted(leaf - known) == []
