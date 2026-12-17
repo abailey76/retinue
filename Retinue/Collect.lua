@@ -140,7 +140,7 @@ ns.Collector("gear", { "PLAYER_EQUIPMENT_CHANGED" }, { login = true }, function(
 end)
 
 ---------------------------------------------------------------------------------------------
--- Talents: the current build and every saved loadout, as the game's own import strings
+-- Talents: the build in use, as the game's own import string
 
 -- An import string starts with 8 bits of format version and 16 bits of specialization id,
 -- packed into base64 characters lowest bits first, so the first four characters hold both.
@@ -156,54 +156,26 @@ local function specOfCode(code)
 	return math.floor(value / 256)
 end
 
--- The code for a build, or nil if the game can't give a correct one right now. Builds for
--- specs you aren't playing may not be loaded, so the spec inside the code is checked.
-local function buildCode(config, spec)
-	local ok, code = pcall(C_Traits.GenerateImportString, config)
-	return ok and code and specOfCode(code) == spec and code or nil
-end
-
-local loadoutsListed   -- true once the game has sent the list of saved loadouts
-ns.On("TRAIT_CONFIG_LIST_UPDATED", function() loadoutsListed = true end)
-
 ns.Collector("talents", {
-	"TRAIT_CONFIG_LIST_UPDATED", "TRAIT_CONFIG_CREATED", "TRAIT_CONFIG_DELETED", "TRAIT_CONFIG_UPDATED",
-	"SELECTED_LOADOUT_CHANGED", "PLAYER_SPECIALIZATION_CHANGED", "PLAYER_PVP_TALENT_UPDATE",
+	"TRAIT_CONFIG_UPDATED", "ACTIVE_COMBAT_CONFIG_CHANGED", "SELECTED_LOADOUT_CHANGED", "PLAYER_SPECIALIZATION_CHANGED",
+	"PLAYER_PVP_TALENT_UPDATE",
 }, { login = true }, function(me)
-	local class, patch = select(3, UnitClass("player")), select(4, GetBuildInfo())
 	local index = C_SpecializationInfo.GetSpecialization()
-	local playing = index and C_SpecializationInfo.GetSpecializationInfo(index)
-	local builds = {}
-	for i = 1, C_SpecializationInfo.GetNumSpecializationsForClassID(class) do
-		local spec, specName = C_SpecializationInfo.GetSpecializationInfo(i)
-		if spec then
-			-- What you're using now. For other specs, what you were using when you last played them.
-			local key = "spec" .. spec
-			builds[key] = me.builds[key]
-			local active = spec == playing and C_ClassTalents.GetActiveConfigID()
-			local code = active and buildCode(active, spec)
-			if code then
-				local saved = C_ClassTalents.GetLastSelectedSavedConfigID(spec)
-				local info = saved and C_Traits.GetConfigInfo(saved)
-				local tree = C_ClassTalents.GetActiveHeroTalentSpec()
-				local hero = tree and C_Traits.GetSubTreeInfo(active, tree)
-				builds[key] = {
-					spec = spec, specName = specName, current = true, name = info and info.name or nil, code = code, patch = patch,
-					hero = hero and hero.name or nil, pvp = C_SpecializationInfo.GetAllSelectedPvpTalentIDs(),
-				}
-			end
-			for _, config in ipairs(C_ClassTalents.GetConfigIDsBySpecID(spec) or {}) do
-				local info = C_Traits.GetConfigInfo(config)
-				local old, savedCode = me.builds["saved" .. config], buildCode(config, spec)
-				builds["saved" .. config] = {
-					spec = spec, specName = specName, name = info and info.name or (old and old.name),
-					code = savedCode or (old and old.code), patch = savedCode and patch or (old and old.patch),
-				}
-			end
-		end
-	end
-	me.builds = keepHidden(me.builds, builds, not loadoutsListed)
-	me.specPlaying = playing
+	local spec, specName
+	if index then spec, specName = C_SpecializationInfo.GetSpecializationInfo(index) end
+	if me.build and me.build.spec ~= spec then me.build = nil end
+	local config = spec and C_ClassTalents.GetActiveConfigID()
+	local code = config and C_Traits.GenerateImportString(config)
+	-- While you're switching spec, the talents can briefly still be the old spec's.
+	if not code or specOfCode(code) ~= spec then return end
+	local saved = C_ClassTalents.GetLastSelectedSavedConfigID(spec)
+	local info = saved and C_Traits.GetConfigInfo(saved)
+	local tree = C_ClassTalents.GetActiveHeroTalentSpec()
+	local hero = tree and C_Traits.GetSubTreeInfo(config, tree)
+	me.build = {
+		spec = spec, specName = specName, name = info and info.name or nil, code = code, hero = hero and hero.name or nil,
+		pvp = C_SpecializationInfo.GetAllSelectedPvpTalentIDs(), patch = select(4, GetBuildInfo()),
+	}
 end)
 
 ---------------------------------------------------------------------------------------------
@@ -379,14 +351,15 @@ end)
 -- Currencies and reputations
 
 ns.Collector("currencies", { "CURRENCY_DISPLAY_UPDATE" }, { login = true }, function(me, db)
-	local found, collapsed = {}, false
+	local found, collapsed, group, order = {}, false, nil, nil
 	for i = 1, C_CurrencyInfo.GetCurrencyListSize() do
 		local info = C_CurrencyInfo.GetCurrencyListInfo(i)
 		if info and info.isHeader then
 			collapsed = collapsed or not info.isHeaderExpanded
+			if (info.currencyListDepth or 0) == 0 then group, order = info.name, i end
 		elseif info and info.currencyID then
 			found[info.currencyID] = info.quantity
-			db.currencies[info.currencyID] = { name = info.name, icon = info.iconFileID, wide = info.isAccountWide or nil }
+			db.currencies[info.currencyID] = { name = info.name, icon = info.iconFileID, wide = info.isAccountWide or nil, group = group, order = order }
 		end
 	end
 	me.currencies = keepHidden(me.currencies, found, collapsed)
@@ -426,14 +399,15 @@ local function refineStanding(id, rep)
 end
 
 ns.Collector("reputations", { "UPDATE_FACTION", "MAJOR_FACTION_RENOWN_LEVEL_CHANGED" }, { login = true }, function(me, db)
-	local found, collapsed = {}, false
+	local found, collapsed, group, order = {}, false, nil, nil
 	for i = 1, C_Reputation.GetNumFactions() do
 		local f = C_Reputation.GetFactionDataByIndex(i)
 		if f then
 			collapsed = collapsed or (f.isHeader and f.isCollapsed)
+			if f.isHeader and not f.isChild then group, order = f.name, i end
 			if (f.factionID or 0) > 0 and (not f.isHeader or f.isHeaderWithRep) then
 				local low = f.currentReactionThreshold
-				db.factions[f.factionID] = { name = f.name, wide = f.isAccountWide or nil }
+				db.factions[f.factionID] = { name = f.name, wide = f.isAccountWide or nil, group = group, order = order }
 				found[f.factionID] = refineStanding(f.factionID, {
 					rank = f.reaction, cur = f.currentStanding - low, max = f.nextReactionThreshold - low,
 				})

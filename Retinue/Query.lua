@@ -30,6 +30,16 @@ function ns.Span(seconds)
 	return ("%dm"):format(math.floor(seconds / 60))
 end
 
+-- The largest unit is enough for "how long ago".
+function ns.Ago(when)
+	local seconds = math.max(0, GetServerTime() - (when or 0))
+	for _, unit in ipairs({ { 86400, "day" }, { 3600, "hour" }, { 60, "minute" } }) do
+		local n = math.floor(seconds / unit[1])
+		if n > 0 then return ("%d %s%s ago"):format(n, unit[2], n == 1 and "" or "s") end
+	end
+	return "Just now"
+end
+
 -- Time until something, highlighted when it's close if that's worth a warning.
 function ns.Left(when, warn)
 	local left = when - GetServerTime()
@@ -43,13 +53,13 @@ local function classColor(class)
 	return color and color.colorStr or "ffc9d3d9"
 end
 
--- The realm is shown only when it's needed to tell characters apart.
-local needsRealm = ns.Cached(function()
-	local realms, count = {}, 0
+-- The realm is shown only for characters who share a name with another.
+local sharedNames = ns.Cached(function()
+	local count = {}
 	for _, c in pairs(ns.db.chars) do
-		if c.realm and not realms[c.realm] then realms[c.realm], count = true, count + 1 end
+		if c.name then count[c.name] = (count[c.name] or 0) + 1 end
 	end
-	return count > 1
+	return count
 end)
 
 function ns.Name(owner)
@@ -59,14 +69,8 @@ function ns.Name(owner)
 		return "|cff7fb8a8" .. text .. "|r"
 	end
 	local text = ("|c%s%s|r"):format(classColor(owner.class), owner.name or "?")
-	if needsRealm() then text = text .. "|cff7f909b-" .. (owner.realm or "?") .. "|r" end
+	if (sharedNames()[owner.name] or 0) > 1 then text = text .. "|cff7f909b-" .. (owner.realm or "?") .. "|r" end
 	return text
-end
-
-function ns.QualityColor(link)
-	local id = tonumber(link:match("item:(%d+)"))
-	local color = id and ITEM_QUALITY_COLORS[(ns.db.items[id] or {}).quality or C_Item.GetItemQualityByID(id) or 1]
-	return color and color.hex or "|cffffffff"
 end
 
 function ns.ItemLabel(id)

@@ -166,16 +166,10 @@ local api = {
 	["C_SpecializationInfo.GetSpecialization"] = function() return 2 end,
 	["C_SpecializationInfo.GetSpecializationInfo"] = function(i) return 60 + i, ({ "Arcane", "Fire", "Frost" })[i] end,
 
-	["C_SpecializationInfo.GetNumSpecializationsForClassID"] = function(class) assert(class == 8) return 3 end,
 	["C_SpecializationInfo.GetAllSelectedPvpTalentIDs"] = function() return { 70 } end,
 	["C_SpecializationInfo.GetPvpTalentInfo"] = function(id) return { name = "PvP " .. id } end,
 	["C_ClassTalents.GetActiveConfigID"] = function() return 900 end,
 	["C_ClassTalents.GetLastSelectedSavedConfigID"] = function(spec) return spec == 62 and 901 or nil end,
-	["C_ClassTalents.GetConfigIDsBySpecID"] = function(spec)
-		local ids = {}
-		for id, b in pairs(world.loadouts) do if b.spec == spec and id ~= 900 then ids[#ids + 1] = id end end
-		return ids
-	end,
 	["C_ClassTalents.GetActiveHeroTalentSpec"] = function() return 39 end,
 	["C_Traits.GetSubTreeInfo"] = function() return { name = "Sunfury" } end,
 	["C_Traits.GetConfigInfo"] = function(id) return { ID = id, name = world.loadouts[id].name } end,

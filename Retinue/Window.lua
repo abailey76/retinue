@@ -1,10 +1,10 @@
 -- Window: one frame that can draw any view. It knows about rows and columns, not about WoW data.
 local _, ns = ...
 
-local WIDTH, HEIGHT, SIDEBAR, ROW = 960, 560, 150, 22
+local WIDTH, HEIGHT, SIDEBAR, ROW = 1040, 600, 150, 26
 local PAD = 12
 
-local INK, INK_RAISED, PAGE, STRIPE = { 0.07, 0.10, 0.13 }, { 0.16, 0.23, 0.28 }, { 0.10, 0.14, 0.17 }, { 0.12, 0.17, 0.20 }
+local INK, INK_RAISED, PAGE, STRIPE = { 0.07, 0.10, 0.13 }, { 0.16, 0.23, 0.28 }, { 0.10, 0.14, 0.17 }, { 0.115, 0.16, 0.19 }
 
 local ACCENT = { 0.16, 0.44, 0.75 }   -- the blue Satchel uses for Retail
 
@@ -44,6 +44,7 @@ local function active()
 	local m = v.modes and v.modes[mode[current] or 1] or {}
 	return v, {
 		columns = m.columns or v.columns, rows = m.rows or v.rows, footer = v.footer,
+		icons = m.icons or (v.icons and not m.rows), tight = v.tight,
 		sort = m.sort or v.sort, descending = v.descending, id = current .. ":" .. (mode[current] or 1),
 	}
 end
@@ -86,6 +87,11 @@ function ns.VisibleRows()
 		for i, row in ipairs(rows) do keys[row] = { (sortKey(row, sort[1])), (sortKey(row, 1)), i } end
 		table.sort(rows, function(a, b)
 			local x, y = keys[a], keys[b]
+			local s, t = a.section, b.section
+			if s and t and s[1] ~= t[1] then   -- sections stay together, whatever the sort
+				if s[2] ~= t[2] then return s[2] < t[2] end
+				return s[1] < t[1]
+			end
 			if x[1] ~= y[1] then
 				if sort[2] then return x[1] > y[1] end
 				return x[1] < y[1]
@@ -109,14 +115,14 @@ local function layoutColumns(columns)
 	return widths
 end
 
-local function placeCells(parent, cells, columns, indent)
-	local x = 0
-	for i, width in ipairs(layoutColumns(columns)) do
+local function placeCells(parent, cells, page)
+	local x, gap, indent = 0, page.tight and 4 or 10, (page.icons and 24 or 0) + (page.tight and 6 or 0)
+	for i, width in ipairs(layoutColumns(page.columns)) do
 		local inset = i == 1 and indent or 0
 		cells[i]:ClearAllPoints()
-		cells[i]:SetPoint("LEFT", parent, "LEFT", x + 6 + inset, 0)
-		cells[i]:SetWidth(width - 10 - inset)
-		cells[i]:SetJustifyH(columns[i][3] or "LEFT")
+		cells[i]:SetPoint("LEFT", parent, "LEFT", x + gap + inset, 0)
+		cells[i]:SetWidth(width - gap * 2 - inset)
+		cells[i]:SetJustifyH(page.columns[i][3] or "LEFT")
 		x = x + width
 	end
 end
@@ -168,15 +174,18 @@ local function createRow(button)
 	button.stripe:SetAllPoints()
 	fill(button, { 1, 1, 1, 0.06 }, "HIGHLIGHT"):SetAllPoints()
 	button.icon = button:CreateTexture(nil, "ARTWORK")
-	button.icon:SetSize(16, 16)
-	button.icon:SetPoint("LEFT", 6, 0)
+	button.icon:SetSize(18, 18)
+	button.icon:SetPoint("LEFT", 10, 0)
 	button.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	button.heading = label(button, "GameFontNormal")
+	button.heading:SetPoint("BOTTOMLEFT", 10, 5)
 	button.cells = {}
 	button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 	button:SetScript("OnEnter", showTip)
 	button:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	button:SetScript("OnClick", function(self, which)
 		local row = self.row
+		if not row then return end   -- a heading
 		if which == "RightButton" then
 			if row.char then characterMenu(self, row.char) end
 		elseif row.click then
@@ -190,20 +199,21 @@ end
 
 local function drawRow(button, data)
 	if not button.cells then createRow(button) end
-	local row, columns = data.row, data.columns
-	button.row = row
-	button.stripe:SetShown(data.index % 2 == 0)
+	local row, page = data.row or {}, data.page
+	button.row = data.row
+	button.heading:SetText(data.heading or "")
+	button.stripe:SetShown(data.striped)
 	button.icon:SetShown(row.icon ~= nil)
 	if row.icon then button.icon:SetTexture(row.icon) end
-	for i = #button.cells + 1, #columns do button.cells[i] = label(button) end
+	for i = #button.cells + 1, #page.columns do button.cells[i] = label(button) end
 	for i, cell in ipairs(button.cells) do
 		local value = row[i]
-		cell:SetShown(i <= #columns)
+		cell:SetShown(i <= #page.columns)
 		cell:SetText(type(value) == "table" and value[1] or value or "")
 	end
-	if button.columns ~= columns or button.indented ~= (row.icon ~= nil) then
-		button.columns, button.indented = columns, row.icon ~= nil
-		placeCells(button, button.cells, columns, row.icon and 20 or 0)
+	if button.layout ~= page.id then
+		button.layout = page.id
+		placeCells(button, button.cells, page)
 	end
 end
 
@@ -249,6 +259,9 @@ local function redraw()
 			header:ClearAllPoints()
 			header:SetPoint("LEFT", x, 0)
 			header:SetWidth(widths[i])
+			local gap = page.tight and 4 or 10
+			header.text:SetPoint("LEFT", i == 1 and 10 or gap, 0)
+			header.text:SetPoint("RIGHT", -gap, 0)
 			header.text:SetJustifyH(column[3] or "LEFT")
 			header.text:SetText("|cff" .. (sort[1] == i and "ffffff" or "9fb0ba") .. column[1] .. "|r")
 			x = x + widths[i]
@@ -256,7 +269,15 @@ local function redraw()
 	end
 
 	local list = {}
-	for i, row in ipairs(rows) do list[i] = { row = row, columns = page.columns, index = i } end
+	local heading, count = nil, 0
+	for _, row in ipairs(rows) do
+		if row.section and row.section[1] ~= heading then
+			heading, count = row.section[1], 0
+			list[#list + 1] = { heading = heading, page = page, striped = false }
+		end
+		count = count + 1
+		list[#list + 1] = { row = row, page = page, striped = count % 2 == 0 }
+	end
 	window.list:SetDataProvider(CreateDataProvider(list), ScrollBoxConstants.RetainScrollPosition)
 	window.empty:SetShown(#rows == 0)
 	if #rows == 0 then
@@ -366,7 +387,7 @@ local function build()
 		window.nav[i] = button
 	end
 
-	window.title:SetPoint("TOPLEFT", SIDEBAR + PAD + 6, -18)
+	window.title:SetPoint("TOPLEFT", SIDEBAR + PAD + 10, -18)
 
 	window.search = CreateFrame("EditBox", nil, window, "SearchBoxTemplate")
 	window.search:SetSize(190, 22)
@@ -388,9 +409,13 @@ local function build()
 	window.header:SetPoint("TOPRIGHT", -PAD - 24, -48)
 	window.header:SetHeight(22)
 	window.headers = {}
+	local line = fill(window, INK_RAISED, "ARTWORK")
+	line:SetPoint("TOPLEFT", window.header, "BOTTOMLEFT")
+	line:SetPoint("TOPRIGHT", window.header, "BOTTOMRIGHT")
+	line:SetHeight(1)
 
 	window.list = CreateFrame("Frame", nil, window, "WowScrollBoxList")
-	window.list:SetPoint("TOPLEFT", SIDEBAR + PAD, -72)
+	window.list:SetPoint("TOPLEFT", SIDEBAR + PAD, -74)
 	window.list:SetPoint("BOTTOMRIGHT", -PAD - 24, 34)
 	local bar = CreateFrame("EventFrame", nil, window, "MinimalScrollBar")
 	bar:SetPoint("TOPLEFT", window.list, "TOPRIGHT", 10, 0)
@@ -404,7 +429,7 @@ local function build()
 	window.empty:SetWordWrap(true)
 	window.empty:SetPoint("CENTER", window.list)
 	window.footer = label(window)
-	window.footer:SetPoint("BOTTOMLEFT", SIDEBAR + PAD + 6, 12)
+	window.footer:SetPoint("BOTTOMLEFT", SIDEBAR + PAD + 10, 12)
 	window.footer:SetPoint("BOTTOMRIGHT", -PAD, 12)
 end
 

@@ -4,7 +4,8 @@ Retinue remembers what each of your characters has and is doing, so you can look
 logging in to them. It does the job Altoholic does, as a single small addon: seven Lua files, no
 libraries, no network use. It's for Retail only.
 
-**This is an early test build that hasn't been tried in the game yet.** See [TESTING.md](TESTING.md)
+**This is an early test build.** It loads and records characters in the game, but most features have only
+been tested in a simulation. See [TESTING.md](TESTING.md)
 for how to install it and what to check.
 
 ![Layout sketch of the Characters page](docs/characters.png)
@@ -13,13 +14,14 @@ for how to install it and what to check.
 
 ## Features
 
-- **Characters.** Level, item level, spec, gold, rested XP, time played, bag space and when you last
-  played each one, with totals. Rested XP is estimated for characters who are logged out.
+- **Characters.** Level, item level, spec, gold, rested XP and when you last played each one, with totals.
+  Point at a character for time played, bag space and more. Rested XP is estimated for characters who are
+  logged out.
 - **Items.** Search everything you own: bags, banks, mail, auctions, worn gear, the Warband bank and
-  guild banks. Each item shows who has how many.
+  guild banks. Each item shows its total and who has the most. Point at it for the full list.
 - **Gear.** Every character's item level in every slot.
-- **Talents.** Each character's current build and saved loadouts. Click one to copy its import code, then
-  import it on any character of the same class.
+- **Talents.** The build each character is using. Click one to copy its import code, then import it on any
+  character of the same class.
 - **Professions.** Skill levels, concentration, every recipe someone knows, and every recipe someone
   is missing.
 - **Currencies and reputations.** Totals, the best standing, and who has it. Includes renown,
@@ -76,6 +78,7 @@ game events → Collect.lua → RetinueDB → Query.lua → Views.lua → Window
   `Share.lua`, and a page to `Views.lua`. Search, sorting, filters and export then work on it.
 - **Collection is light.** Events only mark a collector as due. Each runs once, a moment later, and
   never in combat.
+- **Pages stay readable.** A cell holds one thing, and anything longer goes in the row's tooltip.
 - **Problems stay contained.** If a patch breaks one collector, the others carry on and `/ret report`
   names the broken one.
 
@@ -97,11 +100,9 @@ the simulation assumes, which is what [TESTING.md](TESTING.md) is for.
 
 ## Known limitations
 
-- **Not tested in the game yet.**
+- **Mostly untested in the game.** See [TESTING.md](TESTING.md).
 - **Compared with Altoholic, it leaves out** achievements, mounts and pets, the guild member list, the
   calendar, and automatic syncing between accounts.
-- **Some talent codes may need a visit.** If the game can't give a correct code for a spec you aren't
-  playing, the page says so, and it's recorded the next time you play that spec.
 - **English only.** Names that come from the game appear in your language; Retinue's own text doesn't.
 - **Bid times are upper limits.** The game only gives a range for auctions you've bid on.
 - **Rested XP is an estimate** based on the normal rates, so it's off for anything that changes them.

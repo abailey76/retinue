@@ -155,6 +155,12 @@ local function openDatabase()
 	for key, value in pairs(DEFAULTS) do
 		if db.options[key] == nil then db.options[key] = value end
 	end
+	for _, char in pairs(db.chars) do   -- test builds kept every loadout; now only the one in use
+		if char.builds then
+			char.build = char.build or char.builds["spec" .. (char.specPlaying or 0)]
+			char.builds, char.specPlaying = nil, nil
+		end
+	end
 	ns.db, ns.options = db, db.options
 end
 
@@ -167,7 +173,7 @@ local function openCharacter()
 	local me = ns.db.chars[guid] or {}
 	ns.db.chars[guid] = me
 	me.from = nil   -- an imported copy becomes the real thing
-	for _, key in ipairs({ "store", "gear", "currencies", "reps", "profs", "recipes", "cooldowns", "locks", "quests", "builds" }) do
+	for _, key in ipairs({ "store", "gear", "currencies", "reps", "profs", "recipes", "cooldowns", "locks", "quests" }) do
 		me[key] = me[key] or {}
 	end
 	ns.me, ns.guid = me, guid

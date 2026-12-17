@@ -68,7 +68,7 @@ def test_mail(client):
     assert me.store.mail["items"][19019] is None      # unpaid cash on delivery isn't yours
     assert me.mailWaiting == 58
     rows = client.rows("timers", mode="Mail")
-    assert len(rows) == 2 and rows[0][2] == "Buy this"   # soonest first
+    assert len(rows) == 2 and rows[0][3] == "Buy this"   # soonest first
     client.ns.PrintAlerts(True)
     assert any("Mail running out" in line for line in client.w.chat.values())
 
@@ -99,7 +99,7 @@ def test_auctions(client):
     me = client.ns.me
     assert me.store.auctions["items"][2592] == 20 and me.store.auctions["items"][10050] is None
     rows = client.rows("timers", mode="Auctions and bids")
-    assert len(rows) == 2 and any("Sold" in r[3] for r in rows)
+    assert len(rows) == 2 and any("Sold" in r[4] for r in rows)
 
 
 def test_guild_bank_keeps_tabs_that_have_not_arrived(client):
@@ -147,14 +147,17 @@ def test_professions_and_recipes(client):
     assert client.ns.me.recipes.Tailoring[12065]
     assert client.ns.me.recipes.Tailoring[18405] is None
     assert client.eval("db.recipes[12065].item") == 10050
-    assert client.rows("professions", mode="Known recipes")[0][:2] == ["Mageweave Bag", "Tailoring"]
+    assert client.rows("professions", mode="Known recipes")[0] == ["Mageweave Bag", "Aldra"]
     assert len(client.rows("timers", mode="Crafting")) >= 1
     assert "Crafted by Aldra" in client.tooltip(10050)
     missing = client.rows("professions", mode="Missing recipes")
-    assert [r[0] for r in missing] == ["Runecloth Bag"] and "Aldra" in missing[0][2]
+    assert [r[0] for r in missing] == ["Runecloth Bag"] and "Aldra" in missing[0][1]
     assert "Not known by Aldra" in client.tooltip(14468)
     skills = client.rows("professions", search="tailoring", mode="Skills")
-    assert skills[0][4] == "400/1000"
+    assert skills[0] == ["Aldra", "Tailoring  80", "", "Cooking, Fishing"]
+    client.w.Advance(1)
+    client.do("local b = W.DrawList(W.env.RetinueWindow.list, 5)[1] W.env.GameTooltip.lines = {} b.scripts.OnEnter(b)")
+    assert "400/1000" in [line[2] for line in client.env.GameTooltip.lines.values()]
 
 
 def test_professions_not_loaded_yet_does_not_erase_them(client):
@@ -178,13 +181,13 @@ def test_someone_elses_linked_profession_is_ignored(client):
 
 def test_weekly(client):
     row = client.rows("weekly")[0]
-    assert row[2].startswith("2/3") and row[4] == "+12 Windrunner Spire" and row[5] == "2150"
+    assert row[2] == "2/3" and row[4] == "+12  Windrunner Spire" and row[5] == "2150"
     # After the reset: the key is gone and the earned reward is waiting.
     d = alt(client).login()
     d.w.Advance(4 * 86400)
     d.do("ns.Touch()")
     row = next(r for r in d.rows("weekly") if r[0] == "Aldra")
-    assert row[4] == "-" and row[6] == "Waiting" and row[2] == "-"
+    assert row[4] == "" and row[6] == "Waiting" and row[2] == ""
     assert d.problems() == ({}, {})
 
 
@@ -200,54 +203,39 @@ def test_simulated_codes_match_blizzards_format(client):
         assert build.code.startswith(code_for(build.spec))
 
 
-def test_talents(client):
-    builds = client.ns.me.builds
-    assert builds.spec62.code == "C4DAactive" and builds.spec62.hero == "Sunfury" and builds.spec62.name == "Raid"
-    assert builds.saved901.code == "C4DAraid" and builds.saved902.specName == "Frost"
-    rows = client.rows("talents")
-    assert sorted(r[2] for r in rows) == ["Frost keys", "In use (Raid)", "Raid"]
-    assert [r[1] for r in client.rows("talents", search="mage keys")] == ["Frost"]
+def test_talents_in_use(client):
+    build = client.ns.me.build
+    assert (build.specName, build.name, build.hero, build.code) == ("Fire", "Raid", "Sunfury", "C4DAactive")
+    assert client.rows("talents") == [["Aldra", "Fire", "Sunfury", "Raid", "Copy"]]
+    assert len(client.rows("talents", search="mage fire")) == 1
     client.w.Advance(1)
     client.do("local b = W.DrawList(W.env.RetinueWindow.list, 5)[1] b.scripts.OnClick(b, 'LeftButton')")
-    assert client.env.RetinueDialog.box.text == "C8DAfrost"
+    assert client.env.RetinueDialog.box.text == "C4DAactive"
 
 
-def test_a_build_code_for_the_wrong_spec_is_not_kept(client):
-    """Checks the case where the game labels another spec's loadout with the one being played."""
-    client.do(f"world.loadouts[902].code = '{code_for(62, 'wrong')}'")
-    client.w.Fire("TRAIT_CONFIG_UPDATED", 902)
-    client.w.Advance(1)
-    assert client.ns.me.builds.saved902.code == "C8DAfrost"        # the last good one stays
-    client.do("world.loadouts[903] = { spec = 61, name = 'New', code = '' }")
-    client.w.Fire("TRAIT_CONFIG_CREATED")
-    client.w.Advance(1)
-    assert client.ns.me.builds.saved903.code is None
-    assert "Play this spec to record" in client.rows("talents", search="new")[0][4]
-
-
-def test_deleted_loadouts_go_once_the_list_is_known(client):
-    client.do("world.loadouts[902] = nil")
-    client.w.Fire("TRAIT_CONFIG_DELETED", 902)
-    client.w.Advance(1)
-    assert client.ns.me.builds.saved902                             # the list may not have loaded
-    client.w.Fire("TRAIT_CONFIG_LIST_UPDATED")
-    client.w.Advance(1)
-    assert client.ns.me.builds.saved902 is None and client.ns.me.builds.saved901
-
-
-def test_switching_spec_keeps_the_other_specs_last_build(client):
-    client.do("""W.env.C_SpecializationInfo.GetSpecialization = function() return 3 end
-        world.loadouts[900] = { spec = 63, code = 'C8DAnow' }""")
+def test_switching_spec_replaces_the_build(client):
+    client.do("W.env.C_SpecializationInfo.GetSpecialization = function() return 3 end")
     client.w.Fire("PLAYER_SPECIALIZATION_CHANGED")
     client.w.Advance(1)
-    assert client.ns.me.builds.spec62.code == "C4DAactive" and client.ns.me.builds.spec63.code == "C8DAnow"
-    titles = [r[2] for r in client.rows("talents")]
-    assert "In use" in titles and "Last used (Raid)" in titles
+    assert client.ns.me.build is None            # the code is still the old spec's, so it isn't kept
+    client.do("world.loadouts[900] = { spec = 63, code = 'C8DAnow' }")
+    client.w.Fire("TRAIT_CONFIG_UPDATED", 900)
+    client.w.Advance(1)
+    assert client.ns.me.build.code == "C8DAnow" and client.ns.me.build.specName == "Frost"
 
 
 def test_codes_from_an_older_patch_are_marked(client):
-    client.do("ns.me.builds.saved901.patch = 120105 ns.Touch()")
-    assert client.rows("talents", search="mage older")[0][2] == "Raid"
+    client.do("ns.me.build.patch = 120105 ns.Touch()")
+    assert client.rows("talents")[0][4] == "Copy (older patch)"
+
+
+def test_loadouts_saved_by_earlier_builds_are_removed(client):
+    client.do("""ns.me.build = nil ns.me.specPlaying = 62
+        ns.me.builds = { spec62 = { spec = 62, specName = "Fire", code = "C4DAold" }, saved901 = { spec = 62, specName = "Fire", code = "x" } }""")
+    d = alt(client).login()
+    old = d.eval("db.chars['Player-1-0001']")
+    assert old.builds is None and old.specPlaying is None and old.build.code == "C4DAold"
+    assert d.problems() == ({}, {})
 
 
 # --- What gets shown
@@ -314,13 +302,44 @@ def test_rested_estimate_for_logged_out_characters(client):
 
 def test_filters_groups_hide_and_forget(client):
     d = alt(client, realm="Argent Dawn").login()
-    assert {r[0] for r in d.rows("characters")} == {"Aldra-Stormrage", "Borin-Argent Dawn"}
+    assert {r[0] for r in d.rows("characters")} == {"Aldra", "Borin"}
     d.do("ns.options.scope = 'realm' ns.Touch()")
-    assert [r[0] for r in d.rows("characters")] == ["Borin-Argent Dawn"]
+    assert [r[0] for r in d.rows("characters")] == ["Borin"]
     d.do("db.chars['Player-1-0001'].group = 'Bankers' ns.options.scope = 'group:Bankers' ns.Touch()")
-    assert [r[0] for r in d.rows("characters")] == ["Aldra-Stormrage"]
+    assert [r[0] for r in d.rows("characters")] == ["Aldra"]
     d.do("ns.options.scope = 'all' db.chars['Player-1-0001'].hidden = true ns.Touch()")
-    assert [r[0] for r in d.rows("characters")] == ["Borin-Argent Dawn"]
+    assert [r[0] for r in d.rows("characters")] == ["Borin"]
+
+
+def test_realm_is_shown_only_for_shared_names(client):
+    d = alt(client, name="Aldra", realm="Argent Dawn").login()
+    assert {r[0] for r in d.rows("characters")} == {"Aldra-Stormrage", "Aldra-Argent Dawn"}
+
+
+def headings(c):
+    c.w.Advance(1)
+    return [d.heading for d in c.env.RetinueWindow.list.data.values() if d.heading]
+
+
+def test_currencies_and_reputations_are_grouped(client):
+    client.do("""world.currencies = { { name = "Midnight", header = true }, { name = "Zeta", id = 1, n = 5 }, { name = "Legacy", header = true }, { name = "Alpha", id = 2, n = 5 } }""")
+    client.w.Fire("CURRENCY_DISPLAY_UPDATE")
+    client.w.Advance(1)
+    # Another character has the headings in different places.
+    client.do("db.currencies[3] = { name = 'Beta', group = 'Midnight', order = 40 } ns.me.currencies[3] = 1 ns.Touch()")
+    assert [r[0] for r in client.rows("currencies")][:3] == ["Beta", "Zeta", "Alpha"]
+    shown = headings(client)
+    assert shown[:2] == ["Midnight", "Legacy"] and len(shown) == len(set(shown))
+    client.do("local h = W.env.RetinueWindow.headers[2] h.scripts.OnClick(h)")
+    shown = headings(client)
+    assert len(shown) == len(set(shown))
+    client.do("local b = W.DrawList(W.env.RetinueWindow.list, 5)[1] b.scripts.OnEnter(b) b.scripts.OnClick(b, 'LeftButton')")
+
+
+def test_long_lists_of_owners_stay_short(client):
+    client.do("for i = 1, 20 do db.chars['Player-9-' .. i] = { name = 'Alt' .. i, realm = 'R', class = 'MAGE', level = 1, store = { bags = { items = { [2589] = i } } } } end ns.Touch()")
+    assert client.rows("items", search="linen")[0][2].endswith("+20 more")
+    assert len(client.rows("items", search="linen alt7")) == 1
 
 
 def test_forgetting_needs_confirmation(client):

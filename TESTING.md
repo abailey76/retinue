@@ -1,7 +1,7 @@
 # Testing Retinue
 
-Thanks for trying Retinue. **It has only been run in a simulated client so far, not in the game**,
-so expect rough edges. Your reports are what make it better.
+Thanks for trying Retinue. It loads and records characters in the game, but most features have
+only been tested in a simulated client, so expect rough edges. Your reports are what make it better.
 
 ## Install
 
@@ -31,8 +31,8 @@ Even one item is useful. The first five matter most, because only the real game 
 6. **Mail.** Open a mailbox with something in it, then look at Timers. Send an item to another of your
    characters. Does it show up for them straight away?
 7. **Professions.** Open each profession window once, then look at Known recipes and Missing recipes.
-8. **Talents.** Do your builds appear? Click one, copy the code and import it in the talent window. Is it
-   the right build? Check one for a spec you aren't playing too.
+8. **Talents.** Is the build in use right for each character? Click it, copy the code and import it in
+   the talent window. Is it the same build? Switch spec and check that the page follows.
 9. **Auctions.** Open your own auctions at the auction house, then look at Timers.
 10. **Weekly.** Do the Great Vault, keystone and lockouts match the game?
 11. **Guild bank.** Open it once. Do all the tabs you can see turn up in Items?

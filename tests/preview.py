@@ -18,7 +18,7 @@ from harness import Client  # noqa: E402
 DEMO = """
 local H = 3600 local D = 86400
 local names = { [3316] = "Voidlight Marl", [3383] = "Champion Dawncrest", [3284] = "Hero Dawncrest" }
-for id, name in pairs(names) do db.currencies[id] = { name = name } end
+for id, name in pairs(names) do db.currencies[id] = { name = name, group = id == 3316 and "Midnight" or "Season 2", order = id == 3316 and 1 or 5 } end
 local goods = { { 251285, "Argentleaf", 1 }, { 251283, "Tranquility Bloom", 1 }, { 2589, "Linen Cloth", 1 }, { 237364, "Refulgent Copper Ore", 1 }, { 238371, "Sunfire Silk Bolt", 3 }, { 6948, "Hearthstone", 1 }, { 19019, "Thunderfury, Blessed Blade of the Windseeker", 5 }, { 242650, "Flask of the Shattered Sun", 3 }, { 245881, "Thalassian Phoenix Oil", 2 }, { 239656, "Bright Linen", 1 } }
 for _, g in ipairs(goods) do db.items[g[1]] = { name = g[2], quality = g[3] } world.items[g[1]] = { name = g[2], quality = g[3] } end
 local function alt(i, name, class, level, spec, ilvl, gold, seen, prof1, prof2, group)
@@ -27,9 +27,7 @@ local function alt(i, name, class, level, spec, ilvl, gold, seen, prof1, prof2, 
 		store = { bags = { size = 160, free = 140 - i * 17, items = {} }, bank = { size = 196, free = 60, items = {} } }, gear = {}, mail = {}, locks = {}, currencies = {}, reps = {}, quests = {}, recipes = {}, cooldowns = {},
 		profs = { [prof1] = { rank = 100 - i * 4, max = 100, primary = true, scanned = 1 }, [prof2] = { rank = 100 - i * 9, max = 100, primary = true, scanned = 1 } },
 		concentration = { [prof1] = { currency = 1, amount = i * 130, max = 1000, at = W.now, perSecond = 1 / 360 } } }
-	c.specPlaying, c.builds = 1, {
-		a = { spec = 1, specName = spec, current = true, name = "Raid", hero = "Hero tree", code = "x", patch = 120107 },
-		b = { spec = 1, specName = spec, name = "Mythic+ with a longer name", code = i ~= 3 and "x" or nil, patch = i == 4 and 120105 or 120107 } }
+	c.build = level > 60 and { spec = 1, specName = spec, name = i % 2 == 0 and "Raid" or "Mythic+", hero = ({ "Trickster", "Archon", "Colossus", "Elune's Chosen" })[i], code = "x", patch = i == 4 and 120105 or 120107 } or nil
 	for g, good in ipairs(goods) do if (g + i) % 3 ~= 0 then c.store[(g + i) % 2 == 0 and "bags" or "bank"].items[good[1]] = good[3] > 2 and 1 or g * i * 7 % 190 + 3 end end
 	for _, slot in ipairs({ 1, 2, 3, 15, 5, 9, 10, 6, 7, 8, 11, 12, 13, 14, 16, 17 }) do
 		if level > 60 and not (slot == 17 and i % 2 == 0) then c.gear[slot] = { link = world.link(slot % 4 == 0 and 238371 or 19019), ilvl = math.floor(ilvl + (slot * 7 + i) % 14 - 7) } end
