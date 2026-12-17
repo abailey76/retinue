@@ -574,6 +574,12 @@ def test_report_includes_tooltip_and_export_errors():
     assert "tooltip broke" in c.ns.Report() and "export broke" in c.ns.Report()
 
 
+def test_minimap_tooltip_is_just_the_name_and_count(client):
+    d = alt(client, realm="Argent Dawn").login()
+    d.do("ns.options.scope = 'realm' ns.Touch() local b = W.env.RetinueMinimapButton W.env.GameTooltip.lines = {} b.scripts.OnEnter(b)")
+    assert [line[1] for line in d.env.GameTooltip.lines.values()] == ["Retinue", "2 characters"]
+
+
 def test_commands(client):
     slash = client.env.SlashCmdList.RETINUE
     for text in ("", "", "linen", "options", "help", "alerts", "export", "import", "report"):

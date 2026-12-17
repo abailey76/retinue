@@ -604,8 +604,9 @@ function ns.CreateLaunchers()
 	local icon = "Interface\\Icons\\INV_Misc_GroupLooking"
 	local function tooltip(tip)
 		tip:AddLine("Retinue")
-		tip:AddLine(ns.views.characters.footer(), 1, 1, 1)
-		tip:AddLine("Click to open", 0.5, 0.56, 0.61)
+		local count = 0   -- everyone recorded, whatever the window's filter shows
+		for _ in pairs(ns.db.chars) do count = count + 1 end
+		tip:AddLine(("%d character%s"):format(count, count == 1 and "" or "s"), 1, 1, 1)
 	end
 
 	minimapButton = CreateFrame("Button", "RetinueMinimapButton", Minimap)
