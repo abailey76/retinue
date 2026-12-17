@@ -148,6 +148,46 @@ view({
 	end,
 })
 
+view({
+	key = "talents", title = "Talents", hint = "Search by class, spec or build",
+	columns = { { "Name", 140 }, { "Spec", 110 }, { "Build", 200 }, { "Hero talents", 140 }, { "Import code", 0, "RIGHT" } },
+	sort = 1,
+	rows = function()
+		local rows, patch = {}, select(4, GetBuildInfo())
+		for _, c in ipairs(ns.Characters()) do
+			for _, build in pairs(c.builds or {}) do
+				local current = build.current and build.spec == c.specPlaying
+				local name = build.name and build.name ~= "" and build.name or nil
+				local title = name or "Unnamed"
+				if build.current then title = (current and "In use" or "Last used") .. (name and " (" .. name .. ")" or "") end
+				local old = build.patch and build.patch ~= patch
+				local status = "|cff7f909bPlay this spec to record|r"
+				if build.code then status = old and "|cffffd100Copy (older patch)|r" or "|cff52b788Copy|r" end
+				rows[#rows + 1] = {
+					ns.Name(c), build.specName, { current and "|cff52b788" .. title .. "|r" or title, (build.current and "0" or "1") .. title },
+					build.hero or DASH, { status, build.code and (old and 1 or 2) or 0 },
+					char = c, find = c.class,
+					click = build.code and function()
+						ns.Dialog(("%s: %s"):format(c.name, build.specName), "Press Ctrl+C (Cmd+C on a Mac) to copy. Then, on a character of the same class, "
+							.. "open the talent window and choose Import from the loadout menu.", build.code)
+					end,
+					tip = function(tip)
+						tip:AddDoubleLine(ns.Name(c), build.specName)
+						tip:AddLine(title, 1, 1, 1)
+						for _, id in pairs(build.pvp or {}) do
+							local talent = C_SpecializationInfo.GetPvpTalentInfo(id)
+							if talent then tip:AddDoubleLine("PvP talent", talent.name, nil, nil, nil, 1, 1, 1) end
+						end
+						if old then tip:AddLine("Recorded in an older patch. If talents have changed since, the game won't accept it.", 1, 0.82, 0, true) end
+						tip:AddLine(build.code and "Click to copy the import code" or "The game hasn't given the code for this build yet. Switch to this spec on the character to record it.", 0.5, 0.56, 0.61, true)
+					end,
+				}
+			end
+		end
+		return rows
+	end,
+})
+
 local function recipeRows(missing)
 	local rows = {}
 	local function add(id, profession)

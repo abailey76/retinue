@@ -27,6 +27,9 @@ local function alt(i, name, class, level, spec, ilvl, gold, seen, prof1, prof2, 
 		store = { bags = { size = 160, free = 140 - i * 17, items = {} }, bank = { size = 196, free = 60, items = {} } }, gear = {}, mail = {}, locks = {}, currencies = {}, reps = {}, quests = {}, recipes = {}, cooldowns = {},
 		profs = { [prof1] = { rank = 100 - i * 4, max = 100, primary = true, scanned = 1 }, [prof2] = { rank = 100 - i * 9, max = 100, primary = true, scanned = 1 } },
 		concentration = { [prof1] = { currency = 1, amount = i * 130, max = 1000, at = W.now, perSecond = 1 / 360 } } }
+	c.specPlaying, c.builds = 1, {
+		a = { spec = 1, specName = spec, current = true, name = "Raid", hero = "Hero tree", code = "x", patch = 120107 },
+		b = { spec = 1, specName = spec, name = "Mythic+ with a longer name", code = i ~= 3 and "x" or nil, patch = i == 4 and 120105 or 120107 } }
 	for g, good in ipairs(goods) do if (g + i) % 3 ~= 0 then c.store[(g + i) % 2 == 0 and "bags" or "bank"].items[good[1]] = good[3] > 2 and 1 or g * i * 7 % 190 + 3 end end
 	for _, slot in ipairs({ 1, 2, 3, 15, 5, 9, 10, 6, 7, 8, 11, 12, 13, 14, 16, 17 }) do
 		if level > 60 and not (slot == 17 and i % 2 == 0) then c.gear[slot] = { link = world.link(slot % 4 == 0 and 238371 or 19019), ilvl = math.floor(ilvl + (slot * 7 + i) % 14 - 7) } end
@@ -168,7 +171,7 @@ def main(folder):
     folder.mkdir(parents=True, exist_ok=True)
     client = Client().login()
     client.do(DEMO)
-    for view in ("characters", "items", "gear", "weekly", "timers", "professions", "currencies", "reputations", "options"):
+    for view in ("characters", "items", "gear", "talents", "weekly", "timers", "professions", "currencies", "reputations", "options"):
         client.ns.Open(view)
         client.w.Advance(1)
         image, cut = render(client)

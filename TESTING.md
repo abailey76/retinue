@@ -30,10 +30,12 @@ Even one item is useful. The first five matter most, because only the real game 
 6. **Mail.** Open a mailbox with something in it, then look at Timers. Send an item to another of your
    characters. Does it show up for them straight away?
 7. **Professions.** Open each profession window once, then look at Known recipes and Missing recipes.
-8. **Auctions.** Open your own auctions at the auction house, then look at Timers.
-9. **Weekly.** Do the Great Vault, keystone and lockouts match the game?
-10. **Guild bank.** Open it once. Do all the tabs you can see turn up in Items?
-11. **Two accounts.** Export on one account and import on the other.
+8. **Talents.** Do your builds appear? Click one, copy the code and import it in the talent window. Is it
+   the right build? Check one for a spec you aren't playing too.
+9. **Auctions.** Open your own auctions at the auction house, then look at Timers.
+10. **Weekly.** Do the Great Vault, keystone and lockouts match the game?
+11. **Guild bank.** Open it once. Do all the tabs you can see turn up in Items?
+12. **Two accounts.** Export on one account and import on the other.
 
 ## Reporting a problem
 

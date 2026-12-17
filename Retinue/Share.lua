@@ -29,6 +29,8 @@ local CHARACTER = {
 	cooldowns = { [ANY] = N },                                  -- recipe id -> when it's ready
 	concentration = { [ANY] = { currency = N, amount = N, max = N, at = N, perSecond = N } },
 	locks = { [ANY] = { name = S, difficulty = S, expires = N, done = N, total = N } },
+	specPlaying = N,                                            -- specialization id
+	builds = { [ANY] = { spec = N, specName = S, name = S, current = B, code = S, hero = S, patch = N, pvp = { [ANY] = N } } },
 	weekly = { vault = { [ANY] = { [ANY] = { progress = N, threshold = N, level = N } } },
 		claim = B, keyLevel = N, keyName = S, rating = N, resets = N },
 	quests = { [ANY] = { title = S, level = N, done = B } },
@@ -56,6 +58,7 @@ local REQUIRED = {
 	[CHARACTER.locks[ANY]] = { "name", "expires" },
 	[CHARACTER.weekly] = { "vault", "resets" },
 	[CHARACTER.weekly.vault[ANY][ANY]] = { "progress", "threshold" },
+	[CHARACTER.builds[ANY]] = { "specName" },
 	[CHARACTER.quests[ANY]] = { "title" },
 	[LOOKUPS.items[ANY]] = {},
 	[LOOKUPS.recipes[ANY]] = { "name", "prof" },

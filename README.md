@@ -18,6 +18,8 @@ for how to install it and what to check.
 - **Items.** Search everything you own: bags, banks, mail, auctions, worn gear, the Warband bank and
   guild banks. Each item shows who has how many.
 - **Gear.** Every character's item level in every slot.
+- **Talents.** Each character's current build and saved loadouts. Click one to copy its import code, then
+  import it on any character of the same class.
 - **Professions.** Skill levels, concentration, every recipe someone knows, and every recipe someone
   is missing.
 - **Currencies and reputations.** Totals, the best standing, and who has it. Includes renown,
@@ -96,9 +98,10 @@ the simulation assumes, which is what [TESTING.md](TESTING.md) is for.
 ## Known limitations
 
 - **Not tested in the game yet.**
-- **Compared with Altoholic, it leaves out** talents beyond the spec name,
-  achievements, mounts and pets, the guild member list, the calendar, and automatic syncing between
-  accounts.
+- **Compared with Altoholic, it leaves out** achievements, mounts and pets, the guild member list, the
+  calendar, and automatic syncing between accounts.
+- **Some talent codes may need a visit.** If the game can't give a correct code for a spec you aren't
+  playing, the page says so, and it's recorded the next time you play that spec.
 - **English only.** Names that come from the game appear in your language; Retinue's own text doesn't.
 - **Bid times are upper limits.** The game only gives a range for auctions you've bid on.
 - **Rested XP is an estimate** based on the normal rates, so it's off for anything that changes them.

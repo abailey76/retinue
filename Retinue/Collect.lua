@@ -140,6 +140,73 @@ ns.Collector("gear", { "PLAYER_EQUIPMENT_CHANGED" }, { login = true }, function(
 end)
 
 ---------------------------------------------------------------------------------------------
+-- Talents: the current build and every saved loadout, as the game's own import strings
+
+-- An import string starts with 8 bits of format version and 16 bits of specialization id,
+-- packed into base64 characters lowest bits first, so the first four characters hold both.
+local BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+local function specOfCode(code)
+	local value = 0
+	for i = 4, 1, -1 do
+		local digit = code:sub(i, i)
+		local position = digit ~= "" and BASE64:find(digit, 1, true)
+		if not position then return nil end
+		value = value * 64 + position - 1
+	end
+	return math.floor(value / 256)
+end
+
+-- The code for a build, or nil if the game can't give a correct one right now. Builds for
+-- specs you aren't playing may not be loaded, so the spec inside the code is checked.
+local function buildCode(config, spec)
+	local ok, code = pcall(C_Traits.GenerateImportString, config)
+	return ok and code and specOfCode(code) == spec and code or nil
+end
+
+local loadoutsListed   -- true once the game has sent the list of saved loadouts
+ns.On("TRAIT_CONFIG_LIST_UPDATED", function() loadoutsListed = true end)
+
+ns.Collector("talents", {
+	"TRAIT_CONFIG_LIST_UPDATED", "TRAIT_CONFIG_CREATED", "TRAIT_CONFIG_DELETED", "TRAIT_CONFIG_UPDATED",
+	"SELECTED_LOADOUT_CHANGED", "PLAYER_SPECIALIZATION_CHANGED", "PLAYER_PVP_TALENT_UPDATE",
+}, { login = true }, function(me)
+	local class, patch = select(3, UnitClass("player")), select(4, GetBuildInfo())
+	local index = C_SpecializationInfo.GetSpecialization()
+	local playing = index and C_SpecializationInfo.GetSpecializationInfo(index)
+	local builds = {}
+	for i = 1, C_SpecializationInfo.GetNumSpecializationsForClassID(class) do
+		local spec, specName = C_SpecializationInfo.GetSpecializationInfo(i)
+		if spec then
+			-- What you're using now. For other specs, what you were using when you last played them.
+			local key = "spec" .. spec
+			builds[key] = me.builds[key]
+			local active = spec == playing and C_ClassTalents.GetActiveConfigID()
+			local code = active and buildCode(active, spec)
+			if code then
+				local saved = C_ClassTalents.GetLastSelectedSavedConfigID(spec)
+				local info = saved and C_Traits.GetConfigInfo(saved)
+				local tree = C_ClassTalents.GetActiveHeroTalentSpec()
+				local hero = tree and C_Traits.GetSubTreeInfo(active, tree)
+				builds[key] = {
+					spec = spec, specName = specName, current = true, name = info and info.name or nil, code = code, patch = patch,
+					hero = hero and hero.name or nil, pvp = C_SpecializationInfo.GetAllSelectedPvpTalentIDs(),
+				}
+			end
+			for _, config in ipairs(C_ClassTalents.GetConfigIDsBySpecID(spec) or {}) do
+				local info = C_Traits.GetConfigInfo(config)
+				local old, savedCode = me.builds["saved" .. config], buildCode(config, spec)
+				builds["saved" .. config] = {
+					spec = spec, specName = specName, name = info and info.name or (old and old.name),
+					code = savedCode or (old and old.code), patch = savedCode and patch or (old and old.patch),
+				}
+			end
+		end
+	end
+	me.builds = keepHidden(me.builds, builds, not loadoutsListed)
+	me.specPlaying = playing
+end)
+
+---------------------------------------------------------------------------------------------
 -- Bags and banks
 
 ns.Collector("bags", { "BAG_UPDATE_DELAYED" }, { login = true }, function(me)

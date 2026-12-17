@@ -165,7 +165,7 @@ local function openCharacter()
 	local me = ns.db.chars[guid] or {}
 	ns.db.chars[guid] = me
 	me.from = nil   -- an imported copy becomes the real thing
-	for _, key in ipairs({ "store", "gear", "currencies", "reps", "profs", "recipes", "cooldowns", "locks", "quests" }) do
+	for _, key in ipairs({ "store", "gear", "currencies", "reps", "profs", "recipes", "cooldowns", "locks", "quests", "builds" }) do
 		me[key] = me[key] or {}
 	end
 	ns.me, ns.guid = me, guid

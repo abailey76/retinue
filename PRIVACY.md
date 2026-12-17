@@ -9,7 +9,7 @@ Retinue sends nothing to anyone.
   `WTF/Account/<your account>/SavedVariables/Retinue.lua`. Deleting it while the game is closed
   erases everything Retinue knows.
 - **What it records.** For each character you log in to: name, realm, guild, class, level, gold, time
-  played, location, items, gear, currencies, reputations, professions, quests, lockouts, weekly
+  played, location, items, gear, currencies, reputations, professions, talent builds, quests, lockouts, weekly
   progress, auctions, and mail (sender, subject, attachments and expiry, not the message text).
   `Retinue/Share.lua` lists every field.
 

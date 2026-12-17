@@ -188,6 +188,68 @@ def test_weekly(client):
     assert d.problems() == ({}, {})
 
 
+def code_for(spec, rest=""):
+    """The start of an import string, packed the way Blizzard's ExportUtil.lua does it."""
+    digits = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    bits = 2 + spec * 256          # 8 bits of version, then 16 of spec
+    return "".join(digits[bits >> shift & 63] for shift in (0, 6, 12, 18)) + rest
+
+
+def test_simulated_codes_match_blizzards_format(client):
+    for build in client.world.loadouts.values():
+        assert build.code.startswith(code_for(build.spec))
+
+
+def test_talents(client):
+    builds = client.ns.me.builds
+    assert builds.spec62.code == "C4DAactive" and builds.spec62.hero == "Sunfury" and builds.spec62.name == "Raid"
+    assert builds.saved901.code == "C4DAraid" and builds.saved902.specName == "Frost"
+    rows = client.rows("talents")
+    assert sorted(r[2] for r in rows) == ["Frost keys", "In use (Raid)", "Raid"]
+    assert [r[1] for r in client.rows("talents", search="mage keys")] == ["Frost"]
+    client.w.Advance(1)
+    client.do("local b = W.DrawList(W.env.RetinueWindow.list, 5)[1] b.scripts.OnClick(b, 'LeftButton')")
+    assert client.env.RetinueDialog.box.text == "C8DAfrost"
+
+
+def test_a_build_code_for_the_wrong_spec_is_not_kept(client):
+    """Checks the case where the game labels another spec's loadout with the one being played."""
+    client.do(f"world.loadouts[902].code = '{code_for(62, 'wrong')}'")
+    client.w.Fire("TRAIT_CONFIG_UPDATED", 902)
+    client.w.Advance(1)
+    assert client.ns.me.builds.saved902.code == "C8DAfrost"        # the last good one stays
+    client.do("world.loadouts[903] = { spec = 61, name = 'New', code = '' }")
+    client.w.Fire("TRAIT_CONFIG_CREATED")
+    client.w.Advance(1)
+    assert client.ns.me.builds.saved903.code is None
+    assert "Play this spec to record" in client.rows("talents", search="new")[0][4]
+
+
+def test_deleted_loadouts_go_once_the_list_is_known(client):
+    client.do("world.loadouts[902] = nil")
+    client.w.Fire("TRAIT_CONFIG_DELETED", 902)
+    client.w.Advance(1)
+    assert client.ns.me.builds.saved902                             # the list may not have loaded
+    client.w.Fire("TRAIT_CONFIG_LIST_UPDATED")
+    client.w.Advance(1)
+    assert client.ns.me.builds.saved902 is None and client.ns.me.builds.saved901
+
+
+def test_switching_spec_keeps_the_other_specs_last_build(client):
+    client.do("""W.env.C_SpecializationInfo.GetSpecialization = function() return 3 end
+        world.loadouts[900] = { spec = 63, code = 'C8DAnow' }""")
+    client.w.Fire("PLAYER_SPECIALIZATION_CHANGED")
+    client.w.Advance(1)
+    assert client.ns.me.builds.spec62.code == "C4DAactive" and client.ns.me.builds.spec63.code == "C8DAnow"
+    titles = [r[2] for r in client.rows("talents")]
+    assert "In use" in titles and "Last used (Raid)" in titles
+
+
+def test_codes_from_an_older_patch_are_marked(client):
+    client.do("ns.me.builds.saved901.patch = 120105 ns.Touch()")
+    assert client.rows("talents", search="mage older")[0][2] == "Raid"
+
+
 # --- What gets shown
 
 def test_every_view_draws(client):
@@ -207,7 +269,7 @@ def test_every_view_draws(client):
             client.do("""local w = W.env.RetinueWindow
                 for _, b in ipairs(W.DrawList(w.list, 20)) do if b.row then b.scripts.OnEnter(b) b.scripts.OnClick(b, 'RightButton') end end""")
     nav = sum(1 for b in client.env.RetinueWindow.nav.values() if b.shown)
-    assert nav == 10
+    assert nav == 11
 
 
 def test_totals_and_tooltip_across_characters(client):
