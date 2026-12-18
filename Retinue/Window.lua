@@ -44,7 +44,7 @@ local function active()
 	local v = ns.views[current]
 	local m = v.modes and v.modes[mode[current] or 1] or {}
 	return v, {
-		columns = m.columns or v.columns, rows = m.rows or v.rows, footer = v.footer,
+		columns = m.columns or v.columns, rows = m.rows or v.rows, footer = v.footer, empty = v.empty,
 		icons = m.icons or (v.icons and not m.rows), closed = m.closed or (not m.rows and v.closed),
 		sort = m.sort or v.sort, descending = v.descending, id = current .. ":" .. (mode[current] or 1),
 	}
@@ -129,6 +129,7 @@ function ns.VisibleLines()
 	local function add(row, depth, path, striped)
 		local key = row.children and path .. "/" .. tostring(row.key)
 		local open = key and isOpen(state, key)
+		if row.long and state[key] == nil then open = false end   -- Expand all skips long lists
 		lines[#lines + 1] = { row = row, page = page, depth = depth, key = key or nil, open = open, striped = striped }
 		if open then
 			for _, child in ipairs(row.children()) do add(child, depth + 1, key, false) end
@@ -365,7 +366,7 @@ function redraw()
 	window.empty:SetShown(count == 0)
 	if count == 0 then
 		window.empty:SetText((searches[current] or "") ~= "" and "Nothing matches your search."
-			or "Nothing recorded yet. Log in to each character once, and open its bank, mailbox\nand profession windows to record those too.")
+			or page.empty or "Nothing recorded yet. Log in to each character once, and open its bank, mailbox\nand profession windows to record those too.")
 	end
 end
 
@@ -601,6 +602,18 @@ function ns.UpdateMinimapButton()
 	minimapButton:SetPoint("CENTER", Minimap, "CENTER", math.cos(angle) * radius, math.sin(angle) * radius)
 end
 
+local function errorCount()
+	local count = 0
+	for _, e in ipairs((ns.ErrorLog())) do
+		if not e.warning then count = count + 1 end
+	end
+	return count
+end
+
+function ns.UpdateErrorMark()
+	if minimapButton then minimapButton.mark:SetShown(ns.options.errorNotices and errorCount() > 0) end
+end
+
 function ns.CreateLaunchers()
 	local icon = "Interface\\Icons\\INV_Misc_GroupLooking"
 	local function tooltip(tip)
@@ -608,6 +621,8 @@ function ns.CreateLaunchers()
 		local count = 0   -- everyone recorded, whatever the window's filter shows
 		for _ in pairs(ns.db.chars) do count = count + 1 end
 		tip:AddLine(("%d character%s"):format(count, count == 1 and "" or "s"), 1, 1, 1)
+		local errors = errorCount()
+		if errors > 0 then tip:AddLine(("%d error%s this session: /ret errors"):format(errors, errors == 1 and "" or "s"), 1, 0.4, 0.4) end
 	end
 
 	minimapButton = CreateFrame("Button", "RetinueMinimapButton", Minimap)
@@ -641,6 +656,10 @@ function ns.CreateLaunchers()
 	end)
 	minimapButton:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
 	ns.UpdateMinimapButton()
+	minimapButton.mark = fill(minimapButton, { 0.85, 0.2, 0.2 }, "OVERLAY")   -- a red dot while there are errors
+	minimapButton.mark:SetSize(8, 8)
+	minimapButton.mark:SetPoint("TOPRIGHT", -2, -2)
+	ns.UpdateErrorMark()
 
 	-- If another addon has loaded LibDataBroker, offer a button to bars such as Titan Panel.
 	local broker = LibStub and LibStub("LibDataBroker-1.1", true)

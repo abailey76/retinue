@@ -13,9 +13,27 @@ only been tested in a simulated client, so expect rough edges. Your reports are 
    `Interface/AddOns/Retinue/Retinue.toc`.
 4. Start the game and check that Retinue is ticked under **AddOns** on the character screen.
 
-Retinue is for Retail only. It's safe to run alongside Altoholic and Pawn. They don't share any data.
+Retinue is for Retail only. It's safe to run alongside Altoholic, Pawn and RareScanner. They don't share any data.
 
-To see errors as they happen, type `/console scriptErrors 1` once.
+To see errors from any addon, type `/ret errors`. If Retinue won't open, type `/console scriptErrors 1` instead.
+
+## New in 0.2.3
+
+**Error log.** Turn off BugSack and BugGrabber first, then:
+
+1. Type `/run error("Retinue test")`. Within a few seconds, does chat mention an error, and does the minimap
+   button get a red dot?
+2. Type `/ret errors`. Is it listed? Click it. Can you copy the text?
+3. Type `/reload`. Is it now under **Earlier sessions**?
+4. Click **Clear the log**. Is the page empty?
+
+**Recipes.** Open a profession's window on a character, then the **Professions** page in Retinue. Open the
+profession, the character and an expansion.
+
+1. Are the recipes under the right expansion, and does the number match?
+2. Open a few recipes. Do the materials and amounts match the game's own window?
+3. Does "owned" include your bank, Warband bank and other characters?
+4. Does the profession window still open without a noticeable pause?
 
 ## New in 0.2.2
 

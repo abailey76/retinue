@@ -33,7 +33,6 @@ world.vault = { { type = 1, index = 1, threshold = 1, progress = 4, level = 10 }
 world.key = 12
 -- Codes start the way the game writes them: version 2, then spec 62 (C4DA) or 63 (C8DA).
 world.loadouts = { [900] = { spec = 62, code = "C4DAactive" }, [901] = { spec = 62, name = "Raid", code = "C4DAraid" }, [902] = { spec = 63, name = "Frost keys", code = "C8DAfrost" } }
-world.quests = { { title = "Eversong", header = true }, { title = "A Light in the Dark", id = 100 }, { title = "Old Debts", id = 101 } }
 """
 
 

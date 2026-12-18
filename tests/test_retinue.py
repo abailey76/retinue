@@ -363,6 +363,82 @@ def test_unit_tooltips_can_be_off_and_yield_to_tiptac(client):
     assert len(point(client)) == 4
 
 
+def fail(c, message, stack="", count=1, kind=0):
+    """What the game does with an error: adds it to its own list."""
+    c.do(f"table.insert(world.errors, {{ message = {message}, stack = '{stack}', locals = 'x = |cff000000y|r', time = 'Today', count = {count}, messageType = {kind} }})")
+
+
+PAWN = "'Interface/AddOns/Pawn/Pawn.lua:10: attempt to index nil'"
+
+
+def test_errors_are_logged(client):
+    assert client.rows("errors") == []
+    client.w.Advance(1)
+    assert client.env.RetinueWindow.empty.text == "No errors. That's good news."
+    client.do("world.secret = 'secret'")
+    fail(client, PAWN, count=3)
+    fail(client, "'bad argument'", "[Interface/AddOns/Blizzard_Menu/Menu.lua]:1 [Interface/AddOns/RareScanner/Core.lua]:5")
+    fail(client, "'Interface/AddOns/Blizzard_Menu/Menu.lua:2: oops'")
+    fail(client, "'old thing'", kind=1)
+    fail(client, "world.secret")
+    client.w.Fire("ADDON_ACTION_BLOCKED", "Pawn", "Cast()")
+    client.w.Fire("ADDON_ACTION_BLOCKED", "Pawn", "Cast()")
+    client.w.Advance(4)
+    rows = client.rows("errors")
+    assert [(r[0], r[2]) for r in rows[:-1]] == [("The game", "1"), ("The game", "1"), ("The game", "1"), ("RareScanner", "1"), ("Pawn", "3"), ("Pawn", "2")]
+    assert rows[0][1] == "(hidden by the game)" and rows[1][1] == "Warning: old thing" and "Cast()" in rows[5][1]
+    said = [line for line in client.w.chat.values() if "had an error" in line]
+    assert len(said) == 3   # once for each of Pawn, RareScanner and the game
+    assert client.env.RetinueMinimapButton.mark.shown
+    # The whole error, with colour codes shown as text
+    client.do("local rows = ns.VisibleRows() rows[5].click()")
+    text = client.env.RetinueDialog.box.text
+    assert text.startswith("Interface/AddOns/Pawn/Pawn.lua:10") and "x = ||cff000000y||r" in text
+
+
+def test_errors_are_kept_between_sessions_and_can_be_cleared(client):
+    fail(client, PAWN)
+    client.logout()
+    saved = client.w.serialize(client.env["RetinueErrors"])
+    d = Client()
+    d.env["RetinueErrors"] = d.w.deserialize(saved)
+    d.login()
+    assert [r[0] for r in d.rows("errors")] == ["Pawn", "Clear the log"]
+    assert not d.env.RetinueMinimapButton.mark.shown   # an old error isn't news
+    fail(d, PAWN)
+    d.logout()
+    assert len(d.env["RetinueErrors"]) == 1   # the same error isn't kept twice
+    d.do("ns.ClearErrors()")
+    assert d.rows("errors") == []
+    fail(d, "'Interface/AddOns/Pawn/Pawn.lua:99: another'")
+    d.w.Advance(4)
+    assert len(d.rows("errors")) == 2
+    assert d.problems() == ({}, {})
+
+
+def test_errors_before_retinue_loads_are_found():
+    c = Client()
+    fail(c, PAWN)
+    c.login()
+    c.w.Advance(4)
+    assert c.rows("errors")[0][0] == "Pawn"
+
+
+def test_error_notices_can_be_off(client):
+    client.do("ns.options.errorNotices = false")
+    fail(client, PAWN)
+    client.w.Advance(4)
+    assert not any("had an error" in line for line in client.w.chat.values())
+    assert not client.env.RetinueMinimapButton.mark.shown and len(client.rows("errors")) == 2
+
+
+def test_report_includes_only_retinues_own_errors(client):
+    fail(client, PAWN)
+    fail(client, "'Interface/AddOns/Retinue/Units.lua:5: oops'", count=2)
+    report = client.ns.Report()
+    assert "uncaught (2): Interface/AddOns/Retinue/Units.lua:5: oops" in report and "Pawn" not in report
+
+
 def test_item_appearances(client):
     client.do("""world.looks = { [501] = { 1, 10 }, [502] = { 1, 11 }, [503] = { 2, 12 }, [504] = { 3, 99 }, [505] = { 4, 14 }, heroic = { 5, 15 } }
         world.sources = { { 10, 11 }, { 12 }, { 99 }, { 14 }, { 15 } } world.have.look10 = true world.have.look15 = true""")
@@ -434,7 +510,6 @@ def test_login_records_the_character(client):
     assert me.store.bags.free == 37 and me.store.bags.size == 40
     assert me.gear[16].ilvl == 260
     assert me.currencies[3316] == 750
-    assert me.quests[101].done and not me.quests[100].done
     assert me.locks[1].name == "The Voidspire" and me.locks[2].name == "Old Ironjaw" and len(me.locks) == 2
     # Printing /played to chat is suppressed, then restored.
     assert client.env.ChatFrame1.events.TIME_PLAYED_MSG
@@ -512,17 +587,23 @@ def test_guild_bank_keeps_tabs_that_have_not_arrived(client):
 
 
 def test_collapsed_headings_do_not_lose_data(client):
-    client.do("world.currencies = { { name = 'Midnight', header = true, collapsed = true } } world.factions = { { name = 'Midnight', header = true, collapsed = true } } "
-              "world.quests = { { title = 'Eversong', header = true, collapsed = true } }")
-    for event in ("CURRENCY_DISPLAY_UPDATE", "UPDATE_FACTION", "QUEST_LOG_UPDATE"):
+    client.do("world.currencies = { { name = 'Midnight', header = true, collapsed = true } } world.factions = { { name = 'Midnight', header = true, collapsed = true } }")
+    for event in ("CURRENCY_DISPLAY_UPDATE", "UPDATE_FACTION"):
         client.w.Fire(event)
     client.w.Advance(1)
     me = client.ns.me
-    assert me.currencies[3316] == 750 and me.reps[2640] and me.quests[100]
+    assert me.currencies[3316] == 750 and me.reps[2640]
     client.do("world.currencies[1].collapsed = false")
     client.w.Fire("CURRENCY_DISPLAY_UPDATE")
     client.w.Advance(1)
     assert me.currencies[3316] is None
+
+
+def test_quests_from_older_versions_are_removed(client):
+    client.do("ns.me.quests = { [100] = { title = 'A Light in the Dark' } } db.chars.other = { name = 'Borin', quests = {} }")
+    c = Client(client.logout()).login()
+    assert c.ns.me.quests is None and c.eval("db.chars.other.quests") is None
+    assert c.ns.views.quests is None and "quests" not in c.ns.Report()
 
 
 def test_only_transferable_currencies_are_kept(client):
@@ -594,9 +675,52 @@ def test_professions_and_recipes(client):
     press(client, 2)
     assert lines(client)[2] == "  Aldra | 80 / 100 | 1 | 400 / 1000"
     press(client, 3)
-    assert lines(client)[3] == "    Midnight | 80 / 100"
+    assert lines(client)[3] == "    Midnight | 80 / 100 | 1"
     press(client, 2)
     assert len(lines(client)) == 2
+
+
+def test_recipes_open_to_their_materials(client):
+    client.do("""
+        local function slot(n, required, ...) local list = {} for i, id in ipairs({ ... }) do list[i] = { itemID = id } end return { required = required, quantityRequired = n, reagents = list } end
+        world.recipes[2].mats = { slot(5, true, 2589, 2592), slot(3, true, 7146), slot(1, false, 19019) }
+        world.recipes[3] = { id = 77, name = "Ancient Robe", item = 14046, learned = true, tier = "Classic" }""")
+    open_profession(client)
+    client.rows("professions", search="tailoring")
+    for row in (2, 3, 4, 5):
+        press(client, row)
+    # Qualities count together, and the optional part is left out.
+    assert lines(client)[3:] == ["    Midnight | 80 / 100 | 1", "      Mageweave Bag", "        Linen Cloth | 5 needed | 20 owned", "        The Scarlet Key | 3 needed | 0 owned", "    Classic | 1"]
+    # Expand all stops short of the recipes, which can run to thousands.
+    client.ns.Open("professions", "")
+    client.do("local w = W.env.RetinueWindow w.expand.scripts.OnClick(w.expand)")
+    assert "    Classic | 1" in lines(client) and "      Ancient Robe" not in lines(client)
+    client.do("local w = W.env.RetinueWindow w.expand.scripts.OnClick(w.expand)")
+    client.rows("professions", search="tailoring")
+    for row in (2, 3, 4, 5):
+        press(client, row)
+    client.do("world.bags[1][6] = { 7146, 7 } W.Fire('BAG_UPDATE_DELAYED') W.Advance(1)")
+    assert lines(client)[4] == "      Mageweave Bag | Materials for 2"
+    # They travel with an export
+    d = Client()
+    d.world.guid = "Player-1-0999"
+    d.login()
+    assert d.ns.Import(client.ns.Export(), "Other") == 1
+    assert d.eval("db.recipes[12065].tier") == "Midnight" and d.eval("db.recipes[12065].mats[1].n") == 5
+
+
+def test_recipes_from_older_versions_are_filled_in(client):
+    client.do("world.recipes[2].mats = { { required = true, quantityRequired = 2, reagents = { { itemID = 2589 } } } }")
+    open_profession(client)
+    client.do("local r = db.recipes[12065] r.tier, r.mats = nil, nil ns.Touch()")
+    client.rows("professions", search="tailoring")
+    press(client, 2)
+    press(client, 3)
+    assert lines(client)[3:] == ["    Midnight | 80 / 100", "    Recipes | 1"]
+    press(client, 5)
+    assert lines(client)[5] == "      Mageweave Bag"
+    open_profession(client)
+    assert lines(client)[3:] == ["    Midnight | 80 / 100 | 1"] and client.eval("db.recipes[12065].mats[1][1]") == 2589
 
 
 def test_professions_not_loaded_yet_does_not_erase_them(client):

@@ -215,6 +215,16 @@ view({
 	end,
 })
 
+local function materialRows(id, cells)
+	local rows = {}
+	for i, m in ipairs((ns.Materials(id))) do
+		local owned = m.owned and (m.owned >= m.needed and "|cff52b788%s owned|r" or "|cffe0703a%s owned|r"):format(BreakUpLargeNumbers(m.owned)) or ""
+		rows[i] = cells(m, owned)
+		rows[i].link = m.item
+	end
+	return rows
+end
+
 local function recipeRows(missing)
 	local rows = {}
 	local function add(id, profession)
@@ -231,7 +241,9 @@ local function recipeRows(missing)
 				local all = {}
 				for _, char in ipairs(knows) do all[#all + 1] = { owner = char, text = "|cff52b788Known|r" } end
 				for _, char in ipairs(lacks) do all[#all + 1] = { owner = char, text = muted("Not known") } end
-				return ownerRows(all, function(e) return e.text end)()
+				local rows = ownerRows(all, function(e) return e.text end)()
+				for _, row in ipairs(materialRows(id, function(m, owned) return { m.needed .. " x " .. m.name, owned } end)) do rows[#rows + 1] = row end
+				return rows
 			end,
 		}
 	end
@@ -248,12 +260,57 @@ end
 
 -- Professions first: each opens to the characters who have it, and each of those to their
 -- skill in every expansion.
-local function professionChildren(list)
+-- The recipes a character knows, grouped by expansion. Ones recorded before Retinue kept the
+-- expansion are under "", until the profession's window is opened again.
+local function knownByTier(char, profession)
+	local tiers = {}
+	for id in pairs(char.recipes and char.recipes[profession] or {}) do
+		local recipe = ns.db.recipes[id] or {}
+		local tier = recipe.tier or ""
+		tiers[tier] = tiers[tier] or {}
+		table.insert(tiers[tier], id)
+	end
+	return tiers
+end
+
+local function bookRows(ids)
+	return function()
+		local rows = {}
+		for i, id in ipairs(ids) do
+			local recipe = ns.db.recipes[id] or {}
+			local _, times = ns.Materials(id)
+			rows[i] = {
+				ns.RecipeName(id), "", "", times > 0 and muted("Materials for " .. BreakUpLargeNumbers(times)) or "",
+				key = id, link = recipe.item,
+				children = recipe.mats and function()
+					return materialRows(id, function(m, owned) return { m.name, m.needed .. " needed", owned, "" } end)
+				end or nil,
+			}
+		end
+		table.sort(rows, function(a, b)
+			if a[1] ~= b[1] then return a[1] < b[1] end
+			return a.key < b.key
+		end)
+		return rows
+	end
+end
+
+local function professionChildren(list, profession)
 	return function()
 		local rows = {}
 		for i, e in ipairs(list) do
 			local p, tiers = e.skill, {}
-			for _, tier in ipairs(p.tiers or {}) do detail(tiers, tier.name, tier.rank .. " / " .. tier.max) end
+			local known = knownByTier(e.owner, profession)
+			local function book(name, title, skill)
+				local ids = known[name]
+				tiers[#tiers + 1] = { title, skill, ids and tostring(#ids) or "", "", key = "tier:" .. name, children = ids and bookRows(ids) or nil, long = true }
+				known[name] = nil
+			end
+			for _, tier in ipairs(p.tiers or {}) do book(tier.name, tier.name, tier.rank .. " / " .. tier.max) end
+			local others = {}
+			for name in pairs(known) do others[#others + 1] = name end
+			table.sort(others, function(a, b) return a > b end)   -- the unnamed one goes last
+			for _, name in ipairs(others) do book(name, name ~= "" and name or "Recipes", "") end
 			if not p.scanned then detail(tiers, "Recipes", "Open this profession's window on the character to record them") end
 			rows[i] = {
 				ns.Name(e.owner), ("%d / %d"):format(p.rank or 0, p.max or 0), p.scanned and tostring(e.recipes) or "",
@@ -297,7 +354,7 @@ view({
 			rows[#rows + 1] = {
 				{ name .. muted(("  %d character%s"):format(#list, #list == 1 and "" or "s")), name }, { muted("Best " .. best), best }, "", "",
 				key = name, section = list.primary and { "Main professions", 1 } or { "Other skills", 2 }, find = table.concat(names, " "),
-				children = professionChildren(list),
+				children = professionChildren(list, name),
 			}
 		end
 		return rows
@@ -457,26 +514,6 @@ view({
 	end,
 })
 
-view({
-	key = "quests", title = "Quests", columns = { { "Quest", 420 }, { "Level", 80, "RIGHT" }, { "Who", 0 } }, sort = 1,
-	rows = function()
-		local quests, rows = {}, {}
-		for _, c in ipairs(ns.Characters()) do
-			for id, q in pairs(c.quests or {}) do
-				quests[id] = quests[id] or { title = q.title, level = q.level or 0 }
-				table.insert(quests[id], { owner = c, done = q.done })
-			end
-		end
-		for _, q in pairs(quests) do
-			rows[#rows + 1] = {
-				q.title, { tostring(q.level), q.level }, holders(q), key = q.title,
-				children = ownerRows(q, function(e) return "", e.done and "|cff52b788Ready to turn in|r" or muted("In progress") end),
-			}
-		end
-		return rows
-	end,
-})
-
 ---------------------------------------------------------------------------------------------
 -- Options are a view too: clicking a row changes it.
 
@@ -496,6 +533,32 @@ local function cycle(key, values, after)
 		ns.Touch()
 	end
 end
+
+view({
+	key = "errors", title = "Errors", columns = { { "Addon", 150 }, { "Error", 480 }, { "Times", 60, "RIGHT" }, { "First seen", 0 } },
+	empty = "No errors. That's good news.",
+	rows = function()
+		local now, before = ns.ErrorLog()
+		local rows = {}
+		for order, list in ipairs({ now, before }) do
+			for _, e in ipairs(list) do
+				rows[#rows + 1] = {
+					e.addon, (e.warning and "Warning: " or "") .. e.message:gsub("%s+", " "):gsub("|", "||"), tostring(e.count), muted(e.time),
+					section = { order == 1 and "This session" or "Earlier sessions", order },
+					click = function() ns.Dialog("Error in " .. e.addon, "Press Ctrl+C (Cmd+C on a Mac) to copy. It may include character names.", ns.ErrorText(e)) end,
+				}
+			end
+		end
+		if rows[1] then
+			rows[#rows + 1] = { "Clear the log", "", "", "", section = { "Tidy up", 3 }, click = function() ns.ClearErrors() end }
+		end
+		return rows
+	end,
+	footer = function()
+		if C_AddOns.IsAddOnLoaded("!BugGrabber") then return "BugGrabber is on, and takes errors before they get here. Turn it off to use this page." end
+		return "Click an error to read and copy all of it"
+	end,
+})
 
 view({
 	key = "options", title = "Options", columns = { { "Option", 260 }, { "Setting", 120 }, { "What it does", 0 } },
@@ -524,6 +587,7 @@ view({
 			} },
 			{ "Retinue", {
 				{ "Login summary", onOff("loginAlerts"), muted("Lists expiring mail, vaults and cooldowns in chat"), click = toggle("loginAlerts") },
+				{ "Error notices", onOff("errorNotices"), muted("Says in chat when an addon has an error"), click = toggle("errorNotices", function() ns.UpdateErrorMark() end) },
 				{ "Minimap button", onOff("minimap"), muted("Drag the button to move it"), click = toggle("minimap", function() ns.UpdateMinimapButton() end) },
 				{ "Hidden characters", o.showHidden and "Shown" or "Hidden", muted("Right-click a character to hide it"), click = toggle("showHidden") },
 				{ "Window size", ("%d%%"):format(o.scale * 100), muted("Click to step through sizes"), click = cycle("scale", { 0.8, 0.9, 1, 1.1, 1.25 }, function() ns.UpdateScale() end) },

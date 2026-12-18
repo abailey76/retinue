@@ -2,7 +2,7 @@
 
 Retinue remembers what each of your characters has and is doing, so you can look it up without
 logging in to them. It does the job Altoholic does, and adds a few everyday conveniences so you need
-fewer addons overall. It's one small addon: ten Lua files, no libraries, no network use. It's for
+fewer addons overall. It's one small addon: eleven Lua files, no libraries, no network use. It's for
 Retail only.
 
 **This is an early test build.** It loads and records characters in the game, but most features have only
@@ -26,15 +26,15 @@ for how to install it and what to check.
 - **Talents.** The build each character is using, with an import code to copy and use on any character
   of the same class.
 - **Professions.** Each profession opens to the characters who have it, with skill, recipes known and
-  concentration, then to their skill in each expansion. Also lists every recipe someone knows, and
-  every recipe someone is missing.
+  concentration. A character opens to each expansion, an expansion to its recipes, and a recipe to its
+  materials, with how many you own everywhere. Also lists every recipe someone knows, and every recipe
+  someone is missing.
 - **Currencies.** The ones you can transfer between your characters, with totals and who has them.
 - **Reputations.** The best standing, and who has it. Includes renown,
   friendships and paragon rewards.
 - **Weekly.** Great Vault progress, keystone and rating. After the weekly reset, it shows who
   has a reward waiting.
 - **Timers.** Mail, auctions, bids, raid lockouts, crafting cooldowns and concentration, soonest first.
-- **Quests.** Who is on which quest, and who has finished it.
 - **Tooltips.** Point at an item to see who has it and where, who knows a recipe, who can craft it, and whether
   you've collected its appearance.
 - **Login summary.** A line in chat if mail is about to expire, a vault is waiting or a crafting
@@ -92,39 +92,52 @@ mine`. `#1234` works as a zone too, if you know the map's number.
 If a zone name is shared, such as Nagrand, Retinue picks the one you're in, or the newest. Check the zone's
 coordinates on the map, or use its `#` number to be sure.
 
+### Error log
+
+The **Errors** page lists errors from any addon, not just Retinue, and which addon caused each one. Click an
+error to read and copy all of it. The last 50 are kept between sessions.
+
+The first time an addon has an error, Retinue says so in chat and puts a red dot on its minimap button. You can
+switch both off under **Options → Error notices**; errors are still logged.
+
+Retinue reads the list the game already keeps, so it also has errors from before it loaded. If Retinue itself
+is too broken to open, type `/console scriptErrors 1` to see errors in the game's own window.
+
 ## Using fewer addons
 
 Retinue aims to replace several small addons with one. Turn the old addon off, check that you don't miss
 anything, and only then delete it. Don't run two addons that do the same job: both would try to sell,
 repair or move the tooltip.
 
-**Ready to try in 0.2**
+**Ready to try**
 
 | Addon | What Retinue covers | What you'd give up |
 |---|---|---|
-| **Altoholic** | Characters, items, professions and the rest of the list above | See [Known limitations](#known-limitations) |
+| **Altoholic** | Characters, items, professions and the rest of the list above | Quests. See also [Known limitations](#known-limitations) |
 | **Leatrix Plus** | Selling junk and repairing | Everything else it does |
 | **TipTac** | Class colors, nearly all of its default information, and tooltips at the mouse | Buff and debuff icons, raid marker and role icons, its extra details on items and links, fonts and other styling |
 | **Postal** | Picking your own characters as recipients. The game's own **Open All Mail** button does the rest | Its other mail tools |
 | **AlreadyKnown** | Tinting known items | Choosing the color |
 | **TomTom** | `/way`, pasted lists, the arrow and one map pin | Icons for every waypoint at once, arrival time, the coordinates display, and other addons that send waypoints straight to TomTom |
+| **BugSack and BugGrabber** | A log of errors from every addon, with notices. Turn off both, because BugGrabber takes errors before Retinue sees them | Sounds, and sending errors to other players |
 
 **Planned, not built yet**
 
 | Version | Feature | Could replace |
 |---|---|---|
 | 0.3 | Reputation gained each day | SexyReputation |
-| 0.4 | Alerts for rares and treasures near you, without a full database | RareScanner |
 | 0.4 | A map of gathering nodes you've found, without downloaded data | GatherMate2 |
-| 0.4 | A simple error log | BugSack and BugGrabber |
 | Undecided | Selected small features | Plumber |
 | Undecided | Auction prices in tooltips | Part of Auctionator |
 
 Plans can change, and later versions depend on what the game allows addons to do.
 
-**Not planned: gear upgrade advice.** Retinue shows item levels but doesn't score gear, mark upgrades or
-use stat weights. Use [Pawn](https://www.curseforge.com/wow/addons/pawn) for that; the two are meant to
-run side by side.
+**Not planned.** Some addons are worth keeping, because their value is in data that someone keeps up to date.
+These two are meant to run beside Retinue:
+
+- **Gear upgrade advice:** use [Pawn](https://www.curseforge.com/wow/addons/pawn). Retinue shows item levels but
+  doesn't score gear, mark upgrades or use stat weights.
+- **Rares and treasures:** use [RareScanner](https://www.curseforge.com/wow/addons/rarescanner).
 
 ## Using it
 
@@ -136,11 +149,12 @@ set under **Options → Keybindings → AddOns**. Right-click a character to gro
 | `/ret` | Opens or closes the window |
 | `/ret <words>` | Searches your items |
 | `/ret options` | Opens the options |
+| `/ret errors` | Opens the error log |
 | `/ret alerts` | Repeats the login summary |
 | `/ret export`, `/ret import` | Moves characters between accounts |
 | `/way 45 63` | Adds a waypoint. Also `/way paste`, `/way list` and `/way clear` |
 | `/ret way 45 63` | The same, for when TomTom is installed and has `/way` |
-| `/ret report` | Shows an error report for a bug report |
+| `/ret report` | Shows how Retinue itself is doing, to paste into a bug report |
 
 The game only tells an addon about the character you're playing, and about some places only while
 you're there. So **log in to each character once**, and open its bank, mailbox, guild bank, auction
@@ -156,6 +170,8 @@ game events → Collect.lua → RetinueDB → Query.lua → Views.lua → Window
                                                   → Tooltip.lua
 
 game windows, map, units → Helpers.lua, Waypoints.lua, Units.lua
+
+errors from any addon → Errors.lua → Views.lua
 ```
 
 | File | Job |
@@ -170,6 +186,7 @@ game windows, map, units → Helpers.lua, Waypoints.lua, Units.lua
 | `Helpers.lua` | Merchants, mail recipients, known items and tooltip position |
 | `Waypoints.lua` | `/way`, the list of waypoints and the arrow |
 | `Units.lua` | Player and creature tooltips |
+| `Errors.lua` | The log of errors from any addon |
 
 - **To track something new**, add a collector to `Collect.lua`, its fields to the schema in
   `Share.lua`, and a page to `Views.lua`. Search, sorting, filters and export then work on it.
@@ -207,6 +224,8 @@ the simulation assumes, which is what [TESTING.md](TESTING.md) is for.
 - **A pet counts as known once you have one**, though you can keep up to three of most.
 - **The arrow needs open ground.** The game doesn't tell addons where you are in dungeons and raids, so it
   can't point the way there, or to another continent.
+- **Materials are the required ones.** Optional and finishing materials aren't listed. All qualities of a
+  material count together. Materials show only for recipes someone knows.
 - **English only.** Names that come from the game appear in your language; Retinue's own text doesn't.
 - **Bid times are upper limits.** The game only gives a range for auctions you've bid on.
 - **Rested XP is an estimate** based on the normal rates, so it's off for anything that changes them.

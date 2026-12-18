@@ -171,6 +171,11 @@ local api = {
 	end,
 	GetLocale = function() return "enUS" end,
 	GetServerTime = function() return W.now end, GetTime = function() return W.now - 1799990000 end,
+	["C_Timer.NewTicker"] = function(delay, fn)
+		local function again() fn() W.env.C_Timer.After(delay, again) end
+		W.env.C_Timer.After(delay, again)
+	end,
+	date = function() return "Fri Dec 18 12:00:00 2026" end,
 	["C_Timer.After"] = function(delay, fn) W.timers[#W.timers + 1] = { at = W.now + delay, fn = fn } end,
 	InCombatLockdown = function() return world.combat or false end,
 	GetBuildInfo = function() return "x", "y", "z", 120107 end,
@@ -304,7 +309,7 @@ local api = {
 	["C_Map.GetUserWaypoint"] = function() return world.pin end,
 	["C_SuperTrack.IsSuperTrackingAnything"] = function() return world.tracking or false end,
 	["C_SuperTrack.SetSuperTrackedUserWaypoint"] = function() world.tracking = "pin" end,
-	["C_AddOns.IsAddOnLoaded"] = function(name) return (name == "TomTom" and world.tomtom) or (name == "TipTac" and world.tiptac) or (name == "TipTacTalents" and world.tiptalents) or false end,
+	["C_AddOns.IsAddOnLoaded"] = function(name) return (name == "TomTom" and world.tomtom) or (name == "TipTac" and world.tiptac) or (name == "TipTacTalents" and world.tiptalents) or (name == "!BugGrabber" and world.buggrabber) or false end,
 
 	-- Appearances: world.looks maps an item or link to { look, source }, world.sources a look to its sources
 	TRANSMOGRIFY_TOOLTIP_APPEARANCE_KNOWN = "known", TRANSMOGRIFY_TOOLTIP_APPEARANCE_UNKNOWN = "You haven't collected this appearance",
@@ -357,13 +362,14 @@ local api = {
 	["C_TradeSkillUI.GetBaseProfessionInfo"] = function() return { professionID = 197, professionName = "Tailoring" } end,
 	["C_TradeSkillUI.GetAllRecipeIDs"] = function() local ids = {} for i, r in ipairs(world.recipes) do ids[i] = r.id end return ids end,
 	["C_TradeSkillUI.GetRecipeInfo"] = function(id) for _, r in ipairs(world.recipes) do if r.id == id then return { recipeID = id, name = r.name, learned = r.learned } end end end,
-	["C_TradeSkillUI.GetRecipeSchematic"] = function(id) for _, r in ipairs(world.recipes) do if r.id == id then return { outputItemID = r.item } end end end,
+	["C_TradeSkillUI.GetRecipeSchematic"] = function(id) for _, r in ipairs(world.recipes) do if r.id == id then return { outputItemID = r.item, reagentSlotSchematics = r.mats } end end end,
+	["C_TradeSkillUI.GetProfessionInfoByRecipeID"] = function(id) for _, r in ipairs(world.recipes) do if r.id == id then return { expansionName = r.tier or "Midnight" } end end end,
 	["C_TradeSkillUI.GetRecipeCooldown"] = function(id) for _, r in ipairs(world.recipes) do if r.id == id then return r.cooldown end end end,
 	["C_TradeSkillUI.GetChildProfessionInfos"] = function() return { { professionID = 2900, expansionName = "Midnight", skillLevel = 80, maxSkillLevel = 100 } } end,
 	["C_TradeSkillUI.GetConcentrationCurrencyID"] = function() return 3000 end,
 	["C_Spell.GetSpellName"] = function(id) for _, r in ipairs(world.recipes) do if r.id == id then return r.name end end end,
 
-	-- Lockouts, weekly, quests
+	-- Lockouts, weekly
 	RequestRaidInfo = function() W.Fire("UPDATE_INSTANCE_INFO") end, GetNumSavedInstances = function() return #world.locks end,
 	GetSavedInstanceInfo = function(i) local l = world.locks[i] return l.name, 1, l.reset, 16, l.reset > 0, false, 0, true, 20, "Mythic", 8, l.done end,
 	GetNumSavedWorldBosses = function() return 1 end, GetSavedWorldBossInfo = function() return "Old Ironjaw", 1, 90000 end,
@@ -371,9 +377,6 @@ local api = {
 	["C_MythicPlus.GetOwnedKeystoneLevel"] = function() return world.key end, ["C_MythicPlus.GetOwnedKeystoneChallengeMapID"] = function() return 500 end,
 	["C_ChallengeMode.GetMapUIInfo"] = function() return "Windrunner Spire" end, ["C_ChallengeMode.GetOverallDungeonScore"] = function() return 2150 end,
 	["C_DateAndTime.GetSecondsUntilWeeklyReset"] = function() return 3 * 86400 end,
-	["C_QuestLog.GetNumQuestLogEntries"] = function() return #world.quests end,
-	["C_QuestLog.GetInfo"] = function(i) local q = world.quests[i] return { title = q.title, questID = q.id, level = 80, isHeader = q.header or false, isCollapsed = q.collapsed or false, isHidden = false, isTask = false } end,
-	["C_QuestLog.IsComplete"] = function(id) return id == 101 end,
 
 	-- Text encoding is done by the Python side
 	["C_EncodingUtil.SerializeCBOR"] = function(v) return W.serialize(v) end, ["C_EncodingUtil.DeserializeCBOR"] = function(v) return W.deserialize(v) end,
@@ -392,7 +395,7 @@ env.math = setmetatable({ atan2 = math.atan2 }, { __index = math })
 env._G = env
 
 -- Globals that are fine to find missing, because the addon tests for them.
-local OPTIONAL = { RetinueDB = true, InspectFrame = true, LibStub = true }
+local OPTIONAL = { RetinueDB = true, RetinueErrors = true, ScriptErrorsFrame = true, InspectFrame = true, LibStub = true }
 for i = 1, 20 do OPTIONAL["ChatFrame" .. i] = true end
 
 for name, value in pairs(api) do
@@ -422,6 +425,8 @@ for i = 1, 40 do   -- the tooltip's lines as separate pieces of text
 	env["GameTooltipTextLeft" .. i] = line
 end
 world.units = {}
+world.errors = {}
+env.ScriptErrorsFrame = { errorData = world.errors }
 env.ChatFrame1, env.SendMailNameEditBox, env.MerchantFrame = newWidget("Frame"), newWidget("EditBox"), newWidget("Frame")
 env.MerchantFrame.page = 1
 env.WorldMapFrame = newWidget("Frame")

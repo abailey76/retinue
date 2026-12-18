@@ -9,7 +9,7 @@ Retinue sends nothing to anyone.
   `WTF/Account/<your account>/SavedVariables/Retinue.lua`. Deleting it while the game is closed
   erases everything Retinue knows.
 - **What it records.** For each character you log in to: name, realm, guild, class, level, gold, time
-  played, location, items, gear, transferable currencies, reputations, professions, talent builds, quests, lockouts, weekly
+  played, location, items, gear, transferable currencies, reputations, professions, talent builds, lockouts, weekly
   progress, auctions, and mail (sender, subject, attachments and expiry, not the message text).
   `Retinue/Share.lua` lists every field. Waypoints you add are kept in the same file.
 
@@ -36,3 +36,7 @@ codes are removed, and it can never replace a character you've logged in to your
 `/ret report` shows a short text with the addon and game versions, the language, the number of
 characters and any error messages. It contains no character, realm or guild names, and you decide
 whether to post it.
+
+The **Errors** page is different. It keeps the last 50 errors from any addon, in Retinue's saved data on your
+computer. The full text of an error can include names, because that's what the addon was working on at the time.
+Nothing is sent anywhere. Read an error before you share it.

@@ -466,13 +466,34 @@ ns.Collector("professions", { "SKILL_LINES_CHANGED" }, { login = true }, functio
 	end
 end)
 
--- list: { { id =, name =, item =, cooldown = seconds or nil }, ... }
+-- What a recipe always needs: { { n = how many, item ids... }, ... }. The ids in one entry are the
+-- qualities of one material, and any of them will do. Optional extras are left out.
+local function materials(schematic)
+	local list = {}
+	for _, slot in ipairs(schematic.reagentSlotSchematics or {}) do
+		if slot.required then
+			local entry = { n = slot.quantityRequired }
+			for _, reagent in ipairs(slot.reagents) do
+				if reagent.itemID then
+					entry[#entry + 1] = reagent.itemID
+					entry.name = entry.name or C_Item.GetItemNameByID(reagent.itemID)
+				elseif reagent.currencyID then
+					entry.currency = reagent.currencyID
+				end
+			end
+			if entry[1] or entry.currency then list[#list + 1] = entry end
+		end
+	end
+	return list[1] and list or nil
+end
+
+-- list: { { id =, name =, item =, tier = expansion, mats =, cooldown = seconds or nil }, ... }
 local function saveRecipes(me, db, profession, list)
 	local known = {}
 	for _, r in ipairs(list) do
 		known[r.id] = true
 		local old = db.recipes[r.id]
-		db.recipes[r.id] = { name = r.name, prof = profession, item = r.item or (old and old.item) }
+		db.recipes[r.id] = { name = r.name, prof = profession, item = r.item or (old and old.item), tier = r.tier, mats = r.mats }
 		me.cooldowns[r.id] = r.cooldown and r.cooldown > 0 and GetServerTime() + math.floor(r.cooldown) or nil
 	end
 	me.recipes[profession] = known
@@ -493,12 +514,17 @@ ns.Collector("recipes", { "TRADE_SKILL_LIST_UPDATE", "NEW_RECIPE_LEARNED" }, {},
 	for _, id in ipairs(C_TradeSkillUI.GetAllRecipeIDs()) do
 		local info = C_TradeSkillUI.GetRecipeInfo(id)
 		if info and info.learned then
-			local old, item = db.recipes[id], nil
-			if not (old and old.item) then
+			local old = db.recipes[id] or {}
+			local item, mats, tier = old.item, old.mats, old.tier
+			if not item or not mats then
 				local schematic = C_TradeSkillUI.GetRecipeSchematic(id, false)
-				item = schematic and schematic.outputItemID
+				if schematic then item, mats = item or schematic.outputItemID, mats or materials(schematic) end
 			end
-			list[#list + 1] = { id = id, name = info.name, item = item, cooldown = C_TradeSkillUI.GetRecipeCooldown(id) }
+			if not tier then
+				local line = C_TradeSkillUI.GetProfessionInfoByRecipeID(id)
+				tier = line and line.expansionName ~= "" and line.expansionName or nil
+			end
+			list[#list + 1] = { id = id, name = info.name, item = item, tier = tier, mats = mats, cooldown = C_TradeSkillUI.GetRecipeCooldown(id) }
 		end
 		if info and not info.isDummyRecipe then all[#all + 1] = id end
 	end
@@ -522,7 +548,7 @@ ns.Collector("recipes", { "TRADE_SKILL_LIST_UPDATE", "NEW_RECIPE_LEARNED" }, {},
 end)
 
 ---------------------------------------------------------------------------------------------
--- Lockouts, weekly progress and quests
+-- Lockouts and weekly progress
 
 ns.Collector("lockouts", { "UPDATE_INSTANCE_INFO" }, {}, function(me)
 	local now, locks = GetServerTime(), {}
@@ -560,19 +586,3 @@ ns.Collector("weekly", { "WEEKLY_REWARDS_UPDATE", "CHALLENGE_MODE_MAPS_UPDATE", 
 		resets = GetServerTime() + C_DateAndTime.GetSecondsUntilWeeklyReset(),
 	}
 end)
-
-ns.Collector("quests", { "QUEST_LOG_UPDATE" }, { login = true }, function(me)
-	local found, collapsed = {}, false
-	for i = 1, C_QuestLog.GetNumQuestLogEntries() do
-		local q = C_QuestLog.GetInfo(i)
-		if q and q.isHeader then
-			collapsed = collapsed or q.isCollapsed
-		elseif q and not q.isHidden and not q.isTask then
-			found[q.questID] = { title = q.title, level = q.level, done = C_QuestLog.IsComplete(q.questID) or nil }
-		end
-	end
-	me.quests = keepHidden(me.quests, found, collapsed)
-end)
-for _, event in ipairs({ "QUEST_TURNED_IN", "QUEST_REMOVED" }) do
-	ns.On(event, function(id) if ns.me and ns.me.quests then ns.me.quests[id] = nil end end)
-end

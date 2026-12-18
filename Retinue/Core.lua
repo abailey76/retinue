@@ -7,6 +7,7 @@
 --                                                        -> Tooltip.lua
 --
 -- Helpers.lua, Waypoints.lua and Units.lua stand apart: switchable conveniences that act on the game.
+-- Errors.lua does too. It keeps a log of errors from any addon.
 local ADDON, ns = ...
 
 ns.version = C_AddOns.GetAddOnMetadata(ADDON, "Version") or "dev"
@@ -23,6 +24,7 @@ local DEFAULTS = {
 	minimap = true,
 	minimapAngle = 200,
 	loginAlerts = true,
+	errorNotices = true,    -- say in chat when an addon has an error
 	mailDays = 3,           -- warn when mail expires within this many days
 	scale = 1,
 	scope = "all",          -- "all", "realm" or "group:<name>"
@@ -172,6 +174,7 @@ local function openDatabase()
 			char.build = char.build or char.builds["spec" .. (char.specPlaying or 0)]
 			char.builds, char.specPlaying = nil, nil
 		end
+		char.quests = nil   -- recorded up to 0.2.2
 	end
 	ns.db, ns.options = db, db.options
 end
@@ -185,7 +188,7 @@ local function openCharacter()
 	local me = ns.db.chars[guid] or {}
 	ns.db.chars[guid] = me
 	me.from = nil   -- an imported copy becomes the real thing
-	for _, key in ipairs({ "store", "gear", "currencies", "reps", "profs", "recipes", "cooldowns", "locks", "quests" }) do
+	for _, key in ipairs({ "store", "gear", "currencies", "reps", "profs", "recipes", "cooldowns", "locks" }) do
 		me[key] = me[key] or {}
 	end
 	ns.me, ns.guid = me, guid
@@ -243,6 +246,9 @@ function ns.Report()
 			lines[#lines + 1] = ("%s: %s"):format(name, ns.errors[name])
 		end
 	end
+	for _, e in ipairs((ns.ErrorLog())) do   -- Retinue's own errors that nothing caught
+		if e.addon == ADDON then lines[#lines + 1] = ("uncaught (%d): %s"):format(e.count, e.message) end
+	end
 	return table.concat(lines, "\n")
 end
 
@@ -251,9 +257,10 @@ local COMMANDS = {
 	export = function() ns.ShowExport() end,
 	import = function() ns.ShowImport() end,
 	options = function() ns.Open("options") end,
+	errors = function() ns.Open("errors") end,
 	alerts = function() ns.PrintAlerts(true) end,
 	help = function()
-		ns.Print("/ret opens the window, /ret <words> searches items, /way 45 63 sets a waypoint. Also: options, alerts, export, import, report.")
+		ns.Print("/ret opens the window, /ret <words> searches items, /way 45 63 sets a waypoint. Also: options, errors, alerts, export, import, report.")
 	end,
 }
 

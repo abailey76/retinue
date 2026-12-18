@@ -32,14 +32,14 @@ local CHARACTER = {
 	build = { spec = N, specName = S, name = S, code = S, hero = S, patch = N, pvp = { [ANY] = N } },
 	weekly = { vault = { [ANY] = { [ANY] = { progress = N, threshold = N, level = N } } },
 		claim = B, keyLevel = N, keyName = S, rating = N, resets = N },
-	quests = { [ANY] = { title = S, level = N, done = B } },
 	-- Yours, never shared: group (S), hidden (B). Set on import: from (S).
 }
 
 -- Names for the ids above, so imported records can be read and searched.
 local LOOKUPS = {
 	items = { [ANY] = { name = S, quality = N, link = S } },
-	recipes = { [ANY] = { name = S, prof = S, item = N } },
+	recipes = { [ANY] = { name = S, prof = S, item = N, tier = S,    -- tier: the expansion it belongs to
+		mats = { [ANY] = { n = N, name = S, currency = N, [ANY] = N } } } },  -- item ids of any quality
 	currencies = { [ANY] = { name = S, icon = N, group = S, order = N } },
 	factions = { [ANY] = { name = S, wide = B, group = S, order = N } },
 }
@@ -58,9 +58,9 @@ local REQUIRED = {
 	[CHARACTER.weekly] = { "vault", "resets" },
 	[CHARACTER.weekly.vault[ANY][ANY]] = { "progress", "threshold" },
 	[CHARACTER.build] = { "specName", "code" },
-	[CHARACTER.quests[ANY]] = { "title" },
 	[LOOKUPS.items[ANY]] = {},
 	[LOOKUPS.recipes[ANY]] = { "name", "prof" },
+	[LOOKUPS.recipes[ANY].mats[ANY]] = { "n" },
 	[LOOKUPS.currencies[ANY]] = { "name" },
 	[LOOKUPS.factions[ANY]] = { "name" },
 }

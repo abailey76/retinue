@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.3 (test build)
+
+- **Error log**: a page of errors from any addon, kept between sessions, with the full text to copy. Retinue
+  says in chat when an addon has its first error, and marks the minimap button. It can replace BugSack and
+  BugGrabber.
+- **Recipes on the Professions page**: open a character, then an expansion, to see its recipes. Open a recipe for
+  its materials, how many you own, and how many times you could make it. Open each profession's window once to
+  fill these in.
+- Quests are no longer tracked. The Quests page is gone, and quests already recorded are removed the next time
+  you log in.
+- `/ret report` includes Retinue's own errors that nothing else caught.
+- Rare alerts are no longer planned. Use RareScanner for that.
+
 ## 0.2.2 (test build)
 
 - **Appearances** in item tooltips: collected, collected from another item, or not collected. Where the game

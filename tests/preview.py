@@ -24,7 +24,7 @@ for _, g in ipairs(goods) do db.items[g[1]] = { name = g[2], quality = g[3] } wo
 local function alt(i, name, class, level, spec, ilvl, gold, seen, prof1, prof2, group)
 	local c = { name = name, realm = "Stormrage", class = class, race = "Human", faction = "Alliance", level = level, capped = level == 90, spec = spec, ilvl = ilvl, money = gold * 10000,
 		played = (i * 37 + 12) * D / 3, seen = W.now - seen, xp = 300, xpMax = 1000, rested = i * 120, resting = i % 2 == 0, guild = "Night Watch", zone = "Silvermoon City", bind = "Stormwind", group = group,
-		store = { bags = { size = 160, free = 140 - i * 17, items = {} }, bank = { size = 196, free = 60, items = {} } }, gear = {}, mail = {}, locks = {}, currencies = {}, reps = {}, quests = {}, recipes = {}, cooldowns = {},
+		store = { bags = { size = 160, free = 140 - i * 17, items = {} }, bank = { size = 196, free = 60, items = {} } }, gear = {}, mail = {}, locks = {}, currencies = {}, reps = {}, recipes = {}, cooldowns = {},
 		profs = { [prof1] = { rank = 100 - i * 4, max = 100, primary = true, scanned = 1 }, [prof2] = { rank = 100 - i * 9, max = 100, primary = true, scanned = 1 } },
 		concentration = { [prof1] = { currency = 1, amount = i * 130, max = 1000, at = W.now, perSecond = 1 / 360 } } }
 	c.build = level > 60 and { spec = 1, specName = spec, name = i % 2 == 0 and "Raid" or "Mythic+", hero = ({ "Trickster", "Archon", "Colossus", "Elune's Chosen" })[i], code = "x", patch = i == 4 and 120105 or 120107 } or nil
@@ -48,12 +48,19 @@ alt(3, "Borin", "WARRIOR", 90, "Arms", 251, 3377, 3 * D, "Mining", "Blacksmithin
 alt(4, "Thistlewick", "DRUID", 83, "Balance", 190, 820, 9 * D, "Herbalism", "Alchemy")
 alt(5, "Pennyworth", "MAGE", 12, "Frost", 24, 913455, 2 * D, "Tailoring", "Enchanting", "Bankers")
 world.items[19019].quality = 5
+local book = {}
+for i, r in ipairs({ { "Arcanoweave Bandage", 239656, 4 }, { "Bright Linen Bag", 239656, 12, 238371, 2 }, { "Sunfire Robe", 238371, 8, 239656, 20 }, { "Weavercloth Hood", 2589, 10, tier = "The War Within" }, { "Azureweave Bag", 2589, 6, tier = "Dragonflight" } }) do
+	book[90000 + i] = true
+	db.recipes[90000 + i] = { name = r[1], prof = "Tailoring", tier = r.tier or "Midnight", mats = { { r[2], n = r[3] }, r[4] and { r[4], n = r[5] } or nil } }
+end
+db.chars["Player-1-1002"].recipes.Tailoring = book
+db.chars["Player-1-1002"].profs.Tailoring.tiers = { { name = "Midnight", rank = 92, max = 100 }, { name = "The War Within", rank = 100, max = 100 }, { name = "Dragonflight", rank = 71, max = 100 } }
 ns.me.capped, ns.me.level, ns.me.weekly = true, 90, ns.me.weekly
 db.banks.warband = { name = "Warband bank", money = 250000000, store = { bank = { size = 98, free = 20, items = { [2589] = 400, [251285] = 220 } } }, seen = 1 }
 ns.Touch()
 """
 # Lines to click on each page first, so the pictures show rows opened. Counted from 1, in order.
-OPEN = {"characters": [2], "items": [1, 5], "gear": [1], "talents": [1], "professions": [9, 4], "currencies": [2, 8], "weekly": [2]}
+OPEN = {"characters": [2], "items": [1, 5], "gear": [1], "talents": [1], "professions": [9, 10, 11, 13], "currencies": [2, 8], "weekly": [2]}
 
 FONT = next(p for p in ("/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf") if Path(p).exists())
 SIZES = {"GameFontHighlightLarge": 16, "GameFontNormalLarge": 16, "GameFontHighlightSmall": 10}
@@ -179,7 +186,9 @@ def main(folder):
     folder.mkdir(parents=True, exist_ok=True)
     client = Client().login()
     client.do(DEMO)
-    for view in ("characters", "items", "gear", "talents", "weekly", "timers", "professions", "currencies", "reputations", "options"):
+    client.do("""table.insert(world.errors, { message = "Interface/AddOns/SomeAddon/Main.lua:120: attempt to index field 'frame' (a nil value)", stack = "", locals = "", time = "Fri Dec 18 11:52:40 2026", count = 4 })
+        W.env.RetinueErrors = { { message = "Interface/AddOns/OtherAddon/Bags.lua:57: bad argument #1 to 'ipairs' (table expected, got nil)", addon = "OtherAddon", time = "Thu Dec 17 20:15:02 2026", count = 1 } }""")
+    for view in ("characters", "items", "gear", "talents", "weekly", "timers", "professions", "currencies", "reputations", "errors", "options"):
         client.ns.Open(view)
         client.w.Advance(1)
         for number in OPEN.get(view, []):

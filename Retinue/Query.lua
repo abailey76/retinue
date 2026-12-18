@@ -196,6 +196,26 @@ function ns.WhoKnows(recipe, profession)
 	return knows, lacks
 end
 
+-- Each material of a recipe: { name, needed, owned, item }. Owned counts every quality, everywhere in
+-- the current filter. The second result is how many times it could be made from all that.
+function ns.Materials(id)
+	local recipe, list, times = ns.db.recipes[id], {}, nil
+	for _, m in pairs(recipe and recipe.mats or {}) do
+		if m[1] then
+			local owned = 0
+			for _, item in ipairs(m) do owned = owned + ns.CountItem(item) end
+			local name = C_Item.GetItemNameByID(m[1]) or m.name
+			list[#list + 1] = { name = name or ("Item " .. m[1]), needed = m.n, owned = owned, item = m[1] }
+			if m.n > 0 then times = math.min(times or math.huge, math.floor(owned / m.n)) end
+		elseif m.currency then
+			local info = C_CurrencyInfo.GetCurrencyInfo(m.currency)
+			list[#list + 1] = { name = info and info.name or ("Currency " .. m.currency), needed = m.n }
+			times = 0   -- who could pay it depends on the character, so don't promise anything
+		end
+	end
+	return list, times or 0
+end
+
 -- Two indexes, because every item tooltip needs the first and only recipes need the second,
 -- which is much bigger.
 local recipesByItem = ns.Cached(function()
