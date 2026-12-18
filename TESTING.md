@@ -17,6 +17,12 @@ Retinue is for Retail only. It's safe to run alongside Altoholic and Pawn. They 
 
 To see errors as they happen, type `/console scriptErrors 1` once.
 
+## New in 0.2.2
+
+**Appearances.** Point at gear you have and haven't collected, in your bags, at a merchant and in the auction
+house. Does the line match your Appearances collection? Try an item your class can't wear, and the same item at
+two difficulties. The tooltip should never say it twice.
+
 ## New in 0.2.1
 
 1. **Player tooltips.** Disable all four TipTac addons, then point at players in a city. Are the name, class, border and

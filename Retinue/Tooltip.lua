@@ -1,4 +1,5 @@
--- Tooltips: who has this item, who knows this recipe, who can craft this.
+-- Tooltips: who has this item, who knows this recipe, who can craft this, and whether you
+-- have its appearance.
 local _, ns = ...
 
 local MAX_OWNERS = 10
@@ -38,15 +39,50 @@ local function addRecipes(tip, id)
 	end
 end
 
-local function extend(tip, id)
+-- The game has its own lines for this, but usually only shows the one for a missing look.
+local GAME_LINES = {
+	[TRANSMOGRIFY_TOOLTIP_APPEARANCE_KNOWN] = true,
+	[TRANSMOGRIFY_TOOLTIP_APPEARANCE_UNKNOWN] = true,
+	[TRANSMOGRIFY_TOOLTIP_ITEM_UNKNOWN_APPEARANCE_KNOWN] = true,
+}
+
+local function addAppearance(tip, data)
+	for _, line in ipairs(data.lines or {}) do
+		if line.leftText and not ns.IsSecret(line.leftText) and GAME_LINES[line.leftText] then return end
+	end
+	-- The link matters: one item can look different at each difficulty.
+	local _, link = TooltipUtil.GetDisplayedItem(tip)
+	if ns.IsSecret(link) then return end
+	local look, source = C_TransmogCollection.GetItemInfo(link or data.id)
+	if not source then return end   -- nothing you could wear as an appearance
+	if C_TransmogCollection.PlayerHasTransmogItemModifiedAppearance(source) then
+		tip:AddLine("Appearance collected", 0.32, 0.72, 0.53)
+		return
+	end
+	-- Asked item by item, because the game's summary leaves out looks this class can't use.
+	for _, other in ipairs(C_TransmogCollection.GetAllAppearanceSources(look) or {}) do
+		if C_TransmogCollection.PlayerHasTransmogItemModifiedAppearance(other) then
+			tip:AddLine("Appearance collected from another item", 0.32, 0.72, 0.53)
+			return
+		end
+	end
+	local loaded, anyone = C_TransmogCollection.AccountCanCollectSource(source)
+	if loaded and not anyone then return end
+	local ready, me = C_TransmogCollection.PlayerCanCollectSource(source)
+	tip:AddLine("Appearance not collected" .. (ready and not me and " (this character can't)" or ""), 1, 0.6, 0.2)
+end
+
+local function extend(tip, data)
+	local id = data.id
 	if not id or ns.IsSecret(id) or not ns.me or tip:IsForbidden() then return end
 	if tip ~= GameTooltip and tip ~= ItemRefTooltip then return end
 	-- An error here would break every item tooltip in the game, so it's recorded instead.
 	local ok, err = pcall(function()
 		if ns.options.tooltipCounts then addCounts(tip, id) end
+		if ns.options.tooltipAppearance then addAppearance(tip, data) end
 		if ns.options.tooltipRecipes then addRecipes(tip, id) end
 	end)
 	if not ok then ns.errors.tooltip = tostring(err) end
 end
 
-TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tip, data) extend(tip, data.id) end)
+TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, extend)

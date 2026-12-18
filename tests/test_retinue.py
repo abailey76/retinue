@@ -363,6 +363,25 @@ def test_unit_tooltips_can_be_off_and_yield_to_tiptac(client):
     assert len(point(client)) == 4
 
 
+def test_item_appearances(client):
+    client.do("""world.looks = { [501] = { 1, 10 }, [502] = { 1, 11 }, [503] = { 2, 12 }, [504] = { 3, 99 }, [505] = { 4, 14 }, heroic = { 5, 15 } }
+        world.sources = { { 10, 11 }, { 12 }, { 99 }, { 14 }, { 15 } } world.have.look10 = true world.have.look15 = true""")
+
+    def lines(item, link="nil", game="nil"):
+        client.do(f"W.env.GameTooltip.lines = {{}} W.ItemTooltip(W.env.GameTooltip, {item}, {link}, {game})")
+        return [line for line in tip(client) if "ppearance" in line]
+    assert lines(501) == ["Appearance collected"]
+    assert lines(502) == ["Appearance collected from another item"]
+    assert lines(503) == ["Appearance not collected (this character can't)"]
+    assert lines(504) == []   # nobody can collect it
+    assert lines(505) == ["Appearance not collected"]
+    assert lines(505, "'heroic'") == ["Appearance collected"]   # the difficulty you're looking at
+    assert lines(777) == []   # not something you wear
+    assert lines(505, game='"You haven\'t collected this appearance"') == []   # the game already says so
+    client.do("ns.options.tooltipAppearance = false")
+    assert lines(501) == []
+
+
 def test_item_level_is_not_shown_twice(client):
     """TipTacTalents works without TipTac, and has its own item level line."""
     client.do(BORIN + " W.calls = {} world.tiptalents = true")

@@ -508,6 +508,7 @@ view({
 			{ "Tooltips", {
 				{ "Item counts", onOff("tooltipCounts"), muted("Shows who has an item, and where"), click = toggle("tooltipCounts") },
 				{ "Recipe details", onOff("tooltipRecipes"), muted("Shows who knows a recipe or can craft an item"), click = toggle("tooltipRecipes") },
+				{ "Appearances", onOff("tooltipAppearance"), muted("Shows whether you've collected an item's look"), click = toggle("tooltipAppearance") },
 				{ "Players and creatures", onOff("unitTooltips"), muted("Class colors, item level, target, rating, mount"), click = toggle("unitTooltips") },
 				{ "Position", POSITION[o.tooltipPosition], muted("Puts tooltips at the mouse, for the world or everything"), click = cycle("tooltipPosition", { "game", "world", "all" }) },
 			} },

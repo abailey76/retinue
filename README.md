@@ -35,7 +35,8 @@ for how to install it and what to check.
   has a reward waiting.
 - **Timers.** Mail, auctions, bids, raid lockouts, crafting cooldowns and concentration, soonest first.
 - **Quests.** Who is on which quest, and who has finished it.
-- **Tooltips.** Point at an item to see who has it and where, who knows a recipe, or who can craft it.
+- **Tooltips.** Point at an item to see who has it and where, who knows a recipe, who can craft it, and whether
+  you've collected its appearance.
 - **Login summary.** A line in chat if mail is about to expire, a vault is waiting or a crafting
   cooldown is ready.
 - **Groups and filters.** Put characters in groups such as Bankers, hide ones you don't play, or show

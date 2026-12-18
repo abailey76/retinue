@@ -27,7 +27,7 @@ def names_used():
         names |= set(re.findall(r'"([A-Za-z]\w+)"', code))   # events, templates, hooked functions
         code = re.sub(r'"(?:\\.|[^"\\])*"', '""', code)
         methods |= set(re.findall(r":(\w+)\(", code))
-        names |= set(re.findall(r"(?<![\w.:])((?:C_\w+|Enum|MenuUtil|ScrollUtil|TooltipDataProcessor|UiMapPoint)(?:\.\w+)+)", code))
+        names |= set(re.findall(r"(?<![\w.:])((?:C_\w+|Enum|MenuUtil|ScrollUtil|TooltipDataProcessor|UiMapPoint|TooltipUtil)(?:\.\w+)+)", code))
         names |= set(re.findall(r"(?<![\w.:])([A-Za-z_]\w*)", code))
     return names - LUA, methods
 

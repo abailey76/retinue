@@ -92,8 +92,9 @@ function Widget:SetDataProvider(data) self.data = data end
 Widget.ScrollToBegin = function() end
 
 local postCalls = { [0] = {}, [2] = {} }   -- by type: items and units
-function W.ItemTooltip(tip, id)
-	for _, fn in ipairs(postCalls[0]) do fn(tip, { id = id }) end
+function W.ItemTooltip(tip, id, link, line)
+	tip.link = link
+	for _, fn in ipairs(postCalls[0]) do fn(tip, { id = id, lines = { { leftText = line } } }) end
 end
 
 -- Points at a unit. Each line is { text, type }, as the game would write it.
@@ -305,6 +306,16 @@ local api = {
 	["C_SuperTrack.SetSuperTrackedUserWaypoint"] = function() world.tracking = "pin" end,
 	["C_AddOns.IsAddOnLoaded"] = function(name) return (name == "TomTom" and world.tomtom) or (name == "TipTac" and world.tiptac) or (name == "TipTacTalents" and world.tiptalents) or false end,
 
+	-- Appearances: world.looks maps an item or link to { look, source }, world.sources a look to its sources
+	TRANSMOGRIFY_TOOLTIP_APPEARANCE_KNOWN = "known", TRANSMOGRIFY_TOOLTIP_APPEARANCE_UNKNOWN = "You haven't collected this appearance",
+	TRANSMOGRIFY_TOOLTIP_ITEM_UNKNOWN_APPEARANCE_KNOWN = "known elsewhere",
+	["TooltipUtil.GetDisplayedItem"] = function(tip) return "Item", tip.link end,
+	["C_TransmogCollection.GetItemInfo"] = function(item) local l = world.looks[item] if l then return l[1], l[2] end end,
+	["C_TransmogCollection.PlayerHasTransmogItemModifiedAppearance"] = function(source) return world.have["look" .. source] or false end,
+	["C_TransmogCollection.GetAllAppearanceSources"] = function(look) return world.sources[look] end,
+	["C_TransmogCollection.AccountCanCollectSource"] = function(source) return true, source ~= 99 end,
+	["C_TransmogCollection.PlayerCanCollectSource"] = function(source) return true, source ~= 12 end,
+
 	-- Tooltip position
 	GameTooltip_SetDefaultAnchor = function(tip, parent) tip:SetOwner(parent, "ANCHOR_NONE") end,
 
@@ -420,7 +431,7 @@ world.maps = { { mapID = 9, name = "Azeroth", mapType = 1 }, { mapID = 1, name =
 	{ mapID = 3, name = "Nagrand", mapType = 3 }, { mapID = 4, name = "Deep Cave", mapType = 5 } }
 for i = 1, 10 do env["MerchantItem" .. i], env["MerchantItem" .. i .. "ItemButton"] = newWidget("Frame"), newWidget("Button", nil, nil, i) end
 env.AuctionHouseTableCellItemDisplayMixin = { UpdateDisplay = function() end }
-world.fixed = {}
+world.fixed, world.looks, world.sources = {}, {}, {}
 world.stock, world.have, world.mounts, world.pets = {}, {}, {}, {}
 env.ChatFrame1.events.TIME_PLAYED_MSG = true
 

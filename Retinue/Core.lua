@@ -19,6 +19,7 @@ ns.IsSecret = issecretvalue
 local DEFAULTS = {
 	tooltipCounts = true,   -- item counts in tooltips
 	tooltipRecipes = true,  -- who knows / crafts this
+	tooltipAppearance = true,
 	minimap = true,
 	minimapAngle = 200,
 	loginAlerts = true,

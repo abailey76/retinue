@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.2 (test build)
+
+- **Appearances** in item tooltips: collected, collected from another item, or not collected. Where the game
+  already says so, Retinue doesn't repeat it. Switch it off under Options.
+
 ## 0.2.1 (test build)
 
 - **Player and creature tooltips**: class colors, guild and rank, item level, Mythic+ rating, mount, target,
