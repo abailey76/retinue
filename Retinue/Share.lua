@@ -25,9 +25,11 @@ local CHARACTER = {
 	reps = { [ANY] = { rank = N, label = S, cur = N, max = N, reward = B, kind = S, total = N } },
 	repDays = { [ANY] = { [ANY] = N } },                        -- day -> faction -> gained
 	profs = { [ANY] = { rank = N, max = N, icon = N, primary = B, scanned = N,
+		missing = { [ANY] = S },   -- expansions not learned
 		tiers = { [ANY] = { name = S, rank = N, max = N, line = N, points = N } } } },   -- points: knowledge to spend
 	recipes = { [ANY] = { [ANY] = B } },                        -- profession -> recipe id -> true
 	todo = { [ANY] = { first = { [ANY] = B }, skill = { [ANY] = N } } },   -- first crafts left, and which can raise skill
+	fish = { casts = N, caught = { [ANY] = { [ANY] = { n = N, last = N } } } },   -- map id -> item id
 	cooldowns = { [ANY] = N },                                  -- recipe id -> when it's ready
 	concentration = { [ANY] = { currency = N, amount = N, max = N, at = N, perSecond = N } },
 	locks = { [ANY] = { name = S, difficulty = S, expires = N, done = N, total = N } },

@@ -11,13 +11,15 @@ Retinue sends nothing to anyone.
 - **What it records.** For each character you log in to: name, realm, guild, class, level, gold, time
   played, location, items, gear, transferable currencies, reputations, professions, talent builds, lockouts, weekly
   progress, auctions, and mail (sender, subject, attachments and expiry, not the message text).
-  `Retinue/Share.lua` lists every field. Waypoints you add, places you gather and
-  your shopping list are kept in the same file.
+  `Retinue/Share.lua` lists every field. Waypoints you add, places you gather, what
+  raised each reputation and your shopping list are kept in the same file.
 
 ## What it does on your behalf
 
 Most of Retinue only looks. Two options act for you, and both are off until you turn them on: selling
-junk, and repairing with your gold or the guild bank's. The mail menu only fills in a name. Retinue
+junk, and repairing with your gold or the guild bank's. Faster auto loot starts on, but only speeds up
+the game's own Auto Loot and does nothing when that's off. The fishing key casts and reels in only when you press it.
+While you fish, Retinue changes three sound settings and, if you use the key, three interact settings, then puts them back. The mail menu only fills in a name. Retinue
 never sends mail, buys anything or posts auctions.
 
 Player tooltips ask the game for the item level of players you point at, the same request as inspecting them.

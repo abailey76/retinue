@@ -10,7 +10,7 @@
 --   children  function that returns more rows, shown underneath when the row is opened. They use
 --          the same columns, so figures line up. Give the parent a key that stays the same.
 --   detail  true for a child that is just a label and a value
---   link   item link or id for the tooltip and shift-click      icon   texture
+--   link   item link or id for the tooltip and shift-click, or a function that returns one      icon   texture
 --   tip    function(tooltip) that adds lines                    char   enables the right-click menu
 --   click  function run on left-click
 local _, ns = ...
@@ -244,9 +244,15 @@ end
 local DO = "|cff52b788%s|r"   -- a line that does something when clicked
 
 -- What you can do with a recipe, for the end of its children.
+local function lookUp(rows, kind, id, name)
+	rows[#rows + 1] = { DO:format("Look it up on Wowhead..."), "", "", "", click = function()
+		ns.Dialog(name, "Addons can't open web pages. Copy this link into your browser.", ("https://www.wowhead.com/%s=%d"):format(kind, id), function() end)
+	end }
+end
+
 local function addActions(rows, id)
 	local recipe = ns.db.recipes[id]
-	if not recipe then return end
+	if not recipe then return lookUp(rows, "spell", id, ns.RecipeName(id)) end
 	if recipe.mats then
 		local times = ns.db.shopping[id]
 		rows[#rows + 1] = { DO:format(times and ("On the shopping list x%d. Change..."):format(times) or "Add to shopping list..."), "", "", "", click = function()
@@ -262,6 +268,21 @@ local function addActions(rows, id)
 			C_TradeSkillUI.OpenRecipe(id)
 		end }
 	end
+	lookUp(rows, "spell", id, ns.RecipeName(id))
+end
+
+-- Where a missing recipe comes from, as lines. There is always something to say, even if it's
+-- only what to do next.
+local function whereLines(id, profession)
+	ns.AskSource(id)
+	local source, lines = ns.db.sources[id], {}
+	if not source then return { muted("Open the " .. profession .. " window to find out") } end
+	for line in source:gmatch("[^\n]+") do lines[#lines + 1] = line end
+	if not lines[1] then
+		local info = ns.db.recipes[id] or ns.db.unlearned[id] or {}
+		lines[1] = muted("The game doesn't say" .. (info.cat and ". It's listed under " .. info.cat or ""))
+	end
+	return lines
 end
 
 local function recipeRows(missing)
@@ -269,12 +290,12 @@ local function recipeRows(missing)
 	local function add(id, profession)
 		local knows, lacks = ns.WhoKnows(id, profession)
 		if #knows + #lacks == 0 or (missing and #lacks == 0) or (not missing and #knows == 0) then return end
-		local known = ns.db.recipes[id]
+		local known = ns.db.recipes[id] or ns.db.unlearned[id]
 		local name, list = ns.RecipeName(id), {}
 		for i, char in ipairs(missing and lacks or knows) do list[i] = { owner = char } end
 		rows[#rows + 1] = {
-			name, holders(list), missing and (ns.db.sources[id] or ""):gsub("\n", "   ") or nil, section = { profession, 0 }, find = profession, key = id,
-			group = not missing and { known and known.tier or "Other", known and known.tier and 0 or 1 } or nil,
+			name, holders(list), missing and table.concat(whereLines(id, profession), "   ") or nil, section = { profession, 0 }, find = profession, key = id,
+			group = { known and known.tier or "Other", known and known.tier and 0 or 1 },
 			icon = known and known.item and known.item > 0 and C_Item.GetItemIconByID(known.item) or nil,
 			link = known and known.item,
 			children = function()
@@ -284,7 +305,7 @@ local function recipeRows(missing)
 				local rows = ownerRows(all, function(e) return e.text end)()
 				if missing then
 					local at = 1
-					for line in (ns.db.sources[id] or ""):gmatch("[^\n]+") do
+					for _, line in ipairs(whereLines(id, profession)) do
 						table.insert(rows, at, { muted("Where"), line, detail = true })
 						at = at + 1
 					end
@@ -382,6 +403,14 @@ local function categoryRows(ids, char, profession)
 	end
 end
 
+-- Where trainers for each expansion's skill are. The names are the game's own, in English.
+local TRAINERS = {
+	Midnight = "Silvermoon City", ["Khaz Algar"] = "Dornogal", ["Dragon Isles"] = "Valdrakken", Shadowlands = "Oribos",
+	Zandalari = "Dazar'alor", ["Kul Tiran"] = "Boralus", Legion = "Dalaran, Broken Isles", Draenor = "Ashran or your garrison",
+	Pandaria = "Pandaria", Cataclysm = "your capital city", Northrend = "Dalaran, Northrend", Outland = "Shattrath or Hellfire Peninsula",
+	Classic = "your capital city",
+}
+
 local function professionChildren(list, profession)
 	return function()
 		local rows = {}
@@ -399,6 +428,9 @@ local function professionChildren(list, profession)
 			for name in pairs(known) do others[#others + 1] = name end
 			table.sort(others, function(a, b) return a > b end)   -- the unnamed one goes last
 			for _, name in ipairs(others) do book(name, name ~= "" and name or "Recipes", "") end
+			for _, name in pairs(p.missing or {}) do
+				tiers[#tiers + 1] = { muted(name), muted("Not learned"), "", muted("Trainer: " .. (TRAINERS[name] or "that expansion's main city")) }
+			end
 			if not p.scanned then detail(tiers, "Recipes", "Open this profession's window on the character to record them") end
 			local points = ns.Knowledge(p)
 			rows[i] = {
@@ -643,8 +675,38 @@ function gainRows()
 	return rows
 end
 
+-- How to raise a faction: what's waiting, notes, today's world quests and what has worked so far.
+local function repAdvice(lines, id, name, best)
+	local function add(label, list, cell)
+		for i, entry in ipairs(list) do
+			local text, click = cell(entry)
+			lines[#lines + 1] = { i == 1 and muted(label) or "", text, detail = true, click = click }
+		end
+	end
+	if best.reward then detail(lines, "Reward", "|cffffd100Waiting for you at the faction's quartermaster|r") end
+	if (best.max or 0) == 0 then detail(lines, "Progress", "As high as it goes") end
+	local notes = ns.RepNotes(id)
+	add("How to raise it", notes, function(note) return note end)
+	if (best.max or 0) > 0 then
+		local quests, shown = ns.RepQuests(id), {}
+		for i = 1, math.min(#quests, 8) do shown[i] = quests[i] end
+		add("World quests now", shown, function(q)
+			local left = q.minutes and q.minutes > 0 and muted("  " .. ns.Span(q.minutes * 60) .. " left") or ""
+			return ("|cff52b788%s|r  %s%s"):format(q.title, ns.MapName(q.map), left), function()
+				ns.GoTo({ map = q.map, x = q.x, y = q.y, title = q.title })
+			end
+		end)
+		if #quests > 8 then lines[#lines + 1] = { "", muted(("and %d more"):format(#quests - 8)), detail = true } end
+	end
+	add("Raised so far by", ns.RepPlaces(id), function(p) return ("%s  |cff52b788+%s|r"):format(p.name, BreakUpLargeNumbers(p.n)) end)
+	if not notes[1] then detail(lines, "How to raise it", "No notes for this one yet") end
+	lookUp(lines, "faction", id, name)
+	return lines
+end
+
 view({
 	key = "reputations", title = "Reputations", columns = { { "Faction", 330 }, { "Best standing", 200 }, { "Who", 0 } }, sort = 1, closed = "rest",
+	footer = function() return "Open a faction to see how to raise it" end,
 	modes = {
 		{ "Standing" },
 		{ "Gained", empty = "No reputation gained in the last week, as far as Retinue has seen.\nIt counts from the first time you log in with this version.", columns = { { "Faction", 330 }, { "Today", 110, "RIGHT" }, { "Yesterday", 110, "RIGHT" }, { "7 days", 110, "RIGHT" }, { "Who", 0 } }, sort = 1, rows = function() return gainRows() end },
@@ -670,16 +732,133 @@ view({
 				rows[#rows + 1] = {
 					info.name, { standing(best) .. (reward and "  |cffffd100Reward|r" or ""), best.rank + best.cur / math.max(best.max, best.cur + 1) },
 					info.wide and muted("Whole account") or holders(list), section = sectionOf(info), key = id,
-					children = info.wide and function()
+					find = table.concat(ns.RepNotes(id), " "),
+					children = function()
 						local lines = {}
-						detail(lines, "Progress", progress(best))
-						return lines
-					end or ownerRows(list, function(e) return standing(e.rep), progress(e.rep) end),
+						if not info.wide then
+							lines = ownerRows(list, function(e) return standing(e.rep), progress(e.rep) end)()
+						elseif (best.max or 0) > 0 then
+							detail(lines, "Progress", progress(best))
+						end
+						return repAdvice(lines, id, info.name, best)
+					end,
 				}
 			end
 		end
 		return rows
 	end,
+})
+
+---------------------------------------------------------------------------------------------
+-- Transmog: looks this character could collect and hasn't
+
+local function slotName(category) return (C_TransmogCollection.GetCategoryInfo(category)) or "" end
+
+local function lookLink(entry)   -- worked out when it's needed, because a page can have thousands
+	return function()
+		local info = C_TransmogCollection.GetAppearanceSourceInfo(entry.id)   -- the link knows which version of the item
+		return info and info.itemLink or entry.item
+	end
+end
+
+local function lookRow(entry, category, third, fourth)
+	local shown, plain = ns.LookName(entry)
+	return { { shown, plain }, slotName(category), third, fourth, key = entry.id, link = lookLink(entry), icon = C_Item.GetItemIconByID(entry.item) }
+end
+
+local function reading(text)
+	return function()
+		if ns.looks.done then return text end
+		return ("Looking through your appearances... %d%%\n\nYou can keep playing. It waits while you're in combat."):format(ns.looks.progress * 100)
+	end
+end
+
+local function instanceLookRows()
+	local rows = {}
+	if not ns.ReadLooks() then return rows end
+	for _, place in ipairs(ns.LooksByInstance()) do
+		local names = {}
+		for i, boss in ipairs(place.bosses) do names[i] = boss.name end
+		rows[#rows + 1] = {
+			place.name, muted(place.raid and "Raid" or "Dungeon"), { BreakUpLargeNumbers(place.count), place.count }, "",
+			section = { place.tier or "Other", place.order or 99 }, key = place.name, find = table.concat(names, " "),
+			children = function()
+				local out = { { DO:format("Point the arrow at the entrance"), "", "", "", click = function() ns.GoToInstance(place.name) end } }
+				for _, boss in ipairs(place.bosses) do
+					out[#out + 1] = { boss.name, "", tostring(#boss.looks), "", key = boss.name, children = function()
+						local items = {}
+						for i, look in ipairs(boss.looks) do items[i] = lookRow(look.entry, look.category, "", table.concat(look.difficulties, ", ")) end
+						table.sort(items, function(a, b)
+							if a[1][2] ~= b[1][2] then return a[1][2] < b[1][2] end
+							return a.key < b.key
+						end)
+						return items
+					end }
+				end
+				return out
+			end,
+		}
+	end
+	return rows
+end
+
+local function otherLookRows()
+	local rows = {}
+	if not ns.ReadLooks() then return rows end
+	for _, look in ipairs(ns.LooksElsewhere()) do
+		local kind, also = look.entry.kind, {}
+		for other in pairs(look.kinds) do
+			if other ~= kind and _G["TRANSMOG_SOURCE_" .. other] then also[#also + 1] = _G["TRANSMOG_SOURCE_" .. other] end
+		end
+		table.sort(also)
+		local row = lookRow(look.entry, look.category, also[1] and "Also: " .. table.concat(also, ", ") or "")
+		row.section = { kind and _G["TRANSMOG_SOURCE_" .. kind] or "The game doesn't say", kind or 99 }
+		row.group = { slotName(look.category), look.category }
+		rows[#rows + 1] = row
+	end
+	return rows
+end
+
+local function setRows()
+	local rows = {}
+	if not ns.ReadLooks() then return rows end
+	for _, set in ipairs(ns.looks.sets) do
+		local left, total = #set.pieces, set.have + #set.pieces
+		rows[#rows + 1] = {
+			set.name .. (set.note and set.note ~= "" and muted("  " .. set.note) or ""), set.from or "", { ("%d / %d"):format(set.have, total), set.have }, { tostring(left), left },
+			section = set.have > 0 and { "Started", 1 } or { "Not started", 2 }, key = set.id,
+			children = function()
+				local out = {}
+				for i, source in ipairs(set.pieces) do
+					local where, entry = ns.LookSource(source)
+					out[i] = entry and { (ns.LookName(entry)), where, "", slotName(entry.category), link = lookLink(entry), icon = C_Item.GetItemIconByID(entry.item) } or { muted("Unknown piece"), "", "", "" }
+				end
+				if set.limited then detail(out, "Note", "Only available for a limited time") end
+				return out
+			end,
+		}
+	end
+	return rows
+end
+
+local function lookFooter()
+	if not ns.looks.done then return "" end
+	local class = GetClassInfo(C_TransmogCollection.GetClassFilter())
+	return ("For %s%s. Cmd-click or Ctrl-click an item to try it on."):format(class or "this character",
+		C_TransmogCollection.IsUsingDefaultFilters() and "" or ", with the filters set in the game's Appearances window")
+end
+
+view({
+	key = "transmog", title = "Transmog", hint = "Search by place, boss or set", icons = true, closed = "rest", footer = lookFooter,
+	columns = { { "Raid or dungeon", 360 }, { "", 130 }, { "Missing", 80, "RIGHT" }, { "Difficulty", 0 } }, sort = 1,
+	modes = {
+		{ "Raids and dungeons", empty = reading("You have every look that drops in a raid or dungeon.") },
+		{ "Sets", icons = true, closed = "rest", columns = { { "Set", 340 }, { "From", 260 }, { "Have", 80, "RIGHT" }, { "Missing", 0, "RIGHT" } }, sort = 4, rows = setRows,
+			footer = lookFooter, empty = reading("You have every set this character can collect.") },
+		{ "Other sources", icons = true, closed = true, columns = { { "Item", 400 }, { "Slot", 150 }, { "", 0 } }, sort = 1, rows = otherLookRows,
+			footer = lookFooter, empty = reading("Nothing is missing from other sources.") },
+	},
+	rows = instanceLookRows,
 })
 
 -- Rewards unlocked in a Great Vault row, such as "2/3". The children have the progress.
@@ -786,13 +965,52 @@ local function cycle(key, values, after)
 	end
 end
 
+-- What everyone has caught, by zone.
+local function fishRows()
+	local zones, rows = {}, {}
+	for _, c in ipairs(ns.Characters()) do
+		for map, items in pairs(c.fish and c.fish.caught or {}) do
+			zones[map] = zones[map] or {}
+			for item, entry in pairs(items) do
+				local sum = zones[map][item] or { n = 0, last = 0, list = {} }
+				zones[map][item] = sum
+				sum.n, sum.last = sum.n + entry.n, math.max(sum.last, entry.last or 0)
+				sum.list[#sum.list + 1] = { owner = c, n = entry.n, last = entry.last or 0 }
+			end
+		end
+	end
+	for map, items in pairs(zones) do
+		for item, sum in pairs(items) do
+			table.sort(sum.list, function(a, b) return a.n > b.n end)
+			local shown, name = ns.ItemLabel(item)
+			rows[#rows + 1] = {
+				{ shown, name }, { BreakUpLargeNumbers(sum.n), sum.n }, { ns.Ago(sum.last), sum.last }, holders(sum.list),
+				section = { map ~= 0 and ns.MapName(map) or "Elsewhere", 1 }, key = map .. ":" .. item, link = item, icon = C_Item.GetItemIconByID(item),
+				children = ownerRows(sum.list, function(e) return BreakUpLargeNumbers(e.n), ns.Ago(e.last), "" end),
+			}
+		end
+	end
+	return rows
+end
+
+local function fishFooter()
+	local casts = 0
+	for _, c in ipairs(ns.Characters()) do casts = casts + (c.fish and c.fish.casts or 0) end
+	return casts > 0 and BreakUpLargeNumbers(casts) .. (casts == 1 and " cast so far" or " casts so far") or ""
+end
+
 view({
-	key = "nodes", title = "Gathering", hint = "Search by zone or node", columns = { { "Zone", 360 }, { "Herbs", 110, "RIGHT" }, { "Ore", 110, "RIGHT" }, { "Last gathered", 0, "RIGHT" } }, sort = 1,
+	key = "nodes", title = "Gathering", hint = "Search by zone or node", columns = { { "Zone", 320 }, { "Herbs", 90, "RIGHT" }, { "Ore", 90, "RIGHT" }, { "Fishing", 90, "RIGHT" }, { "Last gathered", 0, "RIGHT" } }, sort = 1,
+	modes = {
+		{ "Places" },
+		{ "Fish caught", icons = true, columns = { { "Caught", 360 }, { "How many", 110, "RIGHT" }, { "Last", 150 }, { "Who", 0 } }, sort = 1, rows = function() return fishRows() end,
+			empty = "Nothing caught yet. Go fishing, and what you catch will be listed here.", footer = function() return fishFooter() end },
+	},
 	empty = "Nothing gathered yet. Pick a herb or mine some ore, and it will be listed here\nand shown on the world map.",
 	rows = function()
 		local rows = {}
 		for map, nodes in pairs(ns.db.nodes) do
-			local count, last, names = { herb = 0, ore = 0 }, 0, {}
+			local count, last, names = { herb = 0, ore = 0, fish = 0 }, 0, {}
 			for i, node in ipairs(nodes) do
 				count[node.kind] = count[node.kind] + 1
 				last = math.max(last, node.last)
@@ -801,7 +1019,7 @@ view({
 			local zone = ns.MapName(map)
 			if nodes[1] then
 				rows[#rows + 1] = {
-					zone, { count.herb > 0 and tostring(count.herb) or "", count.herb }, { count.ore > 0 and tostring(count.ore) or "", count.ore }, { ns.Ago(last), last },
+					zone, { count.herb > 0 and tostring(count.herb) or "", count.herb }, { count.ore > 0 and tostring(count.ore) or "", count.ore }, { count.fish > 0 and tostring(count.fish) or "", count.fish }, { ns.Ago(last), last },
 					key = map, find = table.concat(names, " "),
 					inside = { title = zone, kind = "map", draw = function(canvas) ns.DrawNodeMap(canvas, map) end },
 				}
@@ -844,7 +1062,7 @@ view({
 		local o = ns.options
 		local function onOff(key) return o[key] and "|cff52b788On|r" or "|cff7f909bOff|r" end
 		local REPAIR = { off = "|cff7f909bOff|r", own = "|cff52b788Own gold|r", guild = "|cff52b788Guild first|r" }
-		local NODES = { all = "|cff52b788Herbs and ore|r", herb = "|cff52b788Herbs|r", ore = "|cff52b788Ore|r", off = "|cff7f909bOff|r" }
+		local NODES = { all = "|cff52b788Everything|r", fish = "|cff52b788Fishing|r", herb = "|cff52b788Herbs|r", ore = "|cff52b788Ore|r", off = "|cff7f909bOff|r" }
 		local POSITION = { game = "Game's choice", world = "|cff52b788Mouse, world|r", all = "|cff52b788Mouse, all|r" }
 		local groups = {
 			{ "Tooltips", {
@@ -862,9 +1080,16 @@ view({
 				{ "Mail to my characters", onOff("mailRecipients"), muted("Adds a menu of your characters to the To box"), click = toggle("mailRecipients") },
 				{ "Mail warning", o.mailDays .. (o.mailDays == 1 and " day" or " days"), muted("How close to expiry mail must be to warn you"), click = cycle("mailDays", { 1, 3, 5, 7, 14 }) },
 			} },
+			{ "Looting", {
+				{ "Faster auto loot", onOff("fastLoot"), muted("Takes everything at once; needs the game's Auto Loot on"), click = toggle("fastLoot") },
+			} },
+			{ "Fishing", {
+				{ "Fishing key", ns.FishingKey() and "|cff52b788" .. ns.FishingKey() .. "|r" or muted("Not set"), muted("Press to cast, then press again when it bites"), click = function() ns.ChooseFishingKey() end },
+				{ "Louder splash", onOff("fishSound"), muted("Sound effects up and music off while you fish"), click = toggle("fishSound") },
+			} },
 			{ "Getting around", {
 				{ "Waypoints and arrow", onOff("waypoints"), muted("/way 45 63 adds one; right-click the arrow for more"), click = toggle("waypoints", function() ns.UpdateWaypoints() end) },
-				{ "Gathering on the map", NODES[o.mapNodes], muted("Shows places you've gathered on the world map"), click = cycle("mapNodes", { "all", "herb", "ore", "off" }) },
+				{ "Gathering on the map", NODES[o.mapNodes], muted("Shows places you've gathered on the world map"), click = cycle("mapNodes", { "all", "herb", "ore", "fish", "off" }) },
 			} },
 			{ "Retinue", {
 				{ "Login summary", onOff("loginAlerts"), muted("Lists expiring mail, vaults and cooldowns in chat"), click = toggle("loginAlerts") },

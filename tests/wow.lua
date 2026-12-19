@@ -54,6 +54,12 @@ function Widget:SetPoint(point, a, b, c, d)
 	end
 	self.points[point] = { rel = rel, relPoint = relPoint, x = x or 0, y = y or 0 }
 end
+function Widget:SetParent(p) self.parent = p self.strata = p and p.strata or "MEDIUM" end   -- as in the game, the layer follows the parent
+function Widget:GetParent() return self.parent end
+function Widget:SetAttribute(k, v) assert(not W.env.InCombatLockdown(), "blocked in combat") self.attributes = self.attributes or {} self.attributes[k] = v end
+function Widget:SetAlpha(v) self.alpha = v end
+function Widget:SetFrameStrata(v) self.strata = v end
+function Widget:GetFrameStrata() return self.strata or "MEDIUM" end
 function Widget:SetAllPoints() self:SetPoint("TOPLEFT") self:SetPoint("BOTTOMRIGHT") end
 function Widget:ClearAllPoints() self.points = {} end
 function Widget:SetSize(w, h) self.width, self.height = w, h end
@@ -133,6 +139,7 @@ function Widget:SetStatusBarColor(r, g, b) self.bar = { r, g, b } end
 
 local Enum = { LootSlotType = { Item = 1, Money = 2 }, UIMapType = { Zone = 3 }, PlayerInteractionType = { Banker = 8, GuildBanker = 10, MailInfo = 17, Auctioneer = 21, CharacterBanker = 67, AccountBanker = 68 },
 	BankType = { Character = 0, Guild = 1, Account = 2 }, ItemClass = { Recipe = 9 }, TooltipDataType = { Item = 0, Unit = 2 }, TooltipDataLineType = { UnitName = 2, UnitLevel = 47 },
+	TransmogSource = { None = 0, JournalEncounter = 1, Quest = 2, Vendor = 3, WorldDrop = 4, HiddenUntilCollected = 5, CantCollect = 6, NotValidForTransmog = 9 }, TransmogCollectionType = { Head = 1, Chest = 4, Staff = 23 },
 	TradeskillRelativeDifficulty = { Optimal = 0, Medium = 1, Easy = 2, Trivial = 3 }, TraitNodeType = { Single = 0, Tiered = 1, Selection = 2, SubTreeSelection = 3 }, TraitNodeEntryType = { SpendSquare = 1, SpendCircle = 2 }, AuctionStatus = { Active = 0, Sold = 1 }, WeeklyRewardChestThresholdType = { Activities = 1, RankedPvP = 2, Raid = 3, World = 6 } }
 Enum.BagIndex = {}
 for i = 1, 9 do Enum.BagIndex["CharacterBankTab_" .. i], Enum.BagIndex["AccountBankTab_" .. i] = 5 + i, 14 + i end
@@ -335,6 +342,11 @@ local api = {
 	["C_Map.GetMapArtLayers"] = function() return { { layerWidth = 1002, layerHeight = 668, tileWidth = 256, tileHeight = 256 } } end,
 	["C_Map.GetMapArtLayerTextures"] = function() return world.art or { 101, 102, 103, 104, 105, 106 } end,
 	["C_MapExplorationInfo.GetExploredMapTextures"] = function() return { { textureWidth = 300, textureHeight = 128, offsetX = 100, offsetY = 50, fileDataIDs = { 201, 202 } } } end,
+	["C_TaskQuest.GetQuestsOnMap"] = function(map) return (world.tasks or {})[map] end,
+	["C_TaskQuest.GetQuestInfoByQuestID"] = function(id) return "Task " .. id end,
+	["C_TaskQuest.GetQuestTimeLeftMinutes"] = function() return 90 end,
+	["C_QuestLog.DoesQuestAwardReputationWithFaction"] = function(quest, faction) return (world.taskRep or {})[quest] == faction end,
+	["C_QuestLog.GetTitleForQuestID"] = function(id) return "Errand " .. id end,
 	["C_Map.GetMapChildrenInfo"] = function() return world.maps end,
 	["C_Map.GetWorldPosFromMapPos"] = function(id, p)
 		if id == 3 then return 1, { x = 0, y = 0 } end
@@ -348,12 +360,49 @@ local api = {
 	["C_Map.GetUserWaypoint"] = function() return world.pin end,
 	["C_SuperTrack.IsSuperTrackingAnything"] = function() return world.tracking or false end,
 	["C_SuperTrack.SetSuperTrackedUserWaypoint"] = function() world.tracking = "pin" end,
-	["C_AddOns.IsAddOnLoaded"] = function(name) return (name == "TomTom" and world.tomtom) or (name == "TipTac" and world.tiptac) or (name == "TipTacTalents" and world.tiptalents) or (name == "!BugGrabber" and world.buggrabber) or false end,
+	["C_AddOns.IsAddOnLoaded"] = function(name) return (name == "TomTom" and world.tomtom) or (name == "TipTac" and world.tiptac) or (name == "TipTacTalents" and world.tiptalents) or (name == "!BugGrabber" and world.buggrabber) or (name == "SpeedyAutoLoot" and world.speedy) or false end,
 
 	-- Appearances: world.looks maps an item or link to { look, source }, world.sources a look to its sources
 	TRANSMOGRIFY_TOOLTIP_APPEARANCE_KNOWN = "known", TRANSMOGRIFY_TOOLTIP_APPEARANCE_UNKNOWN = "You haven't collected this appearance",
 	TRANSMOGRIFY_TOOLTIP_ITEM_UNKNOWN_APPEARANCE_KNOWN = "known elsewhere",
 	["TooltipUtil.GetDisplayedItem"] = function(tip) return "Item", tip.link end,
+	-- world.wardrobe[category] = { look, ... }; world.lookSources[look] = { { id, item, kind, drops }, ... }; world.have["look" .. source]
+	["C_TransmogCollection.GetClassFilter"] = function() return world.classFilter or 8 end,
+	["C_TransmogCollection.IsUsingDefaultFilters"] = function() return not world.filtered end,
+	["C_TransmogCollection.GetCategoryInfo"] = function(c) return ({ [1] = "Head", [4] = "Chest", [23] = "Staves" })[c] end,
+	["C_TransmogCollection.GetCategoryAppearances"] = function(c)
+		local list = {}
+		for i, look in ipairs((world.wardrobe or {})[c] or {}) do
+			local have = false
+			for _, s in ipairs(world.lookSources[look]) do have = have or world.have["look" .. s.id] or false end
+			list[i] = { visualID = look, isCollected = have, isHideVisual = look == 999 }
+		end
+		return list
+	end,
+	["C_TransmogCollection.GetAppearanceSources"] = function(look)
+		local list = {}
+		for i, s in ipairs(world.lookSources[look]) do list[i] = { sourceID = s.id, visualID = look, itemID = s.item, sourceType = s.kind } end
+		return list
+	end,
+	["C_TransmogCollection.GetAppearanceSourceDrops"] = function(id) return world.drops[id] end,
+	["C_TransmogCollection.GetSourceInfo"] = function(id)
+		for look, list in pairs(world.lookSources or {}) do
+			for _, s in ipairs(list) do if s.id == id then return { sourceID = id, visualID = look, itemID = s.item, sourceType = s.kind, categoryID = s.cat or 1 } end end
+		end
+	end,
+	["C_TransmogCollection.GetAppearanceSourceInfo"] = function(id) return { itemLink = "look:" .. id } end,
+	["C_TransmogSets.GetAllSets"] = function() return world.sets or {} end,
+	["C_TransmogSets.GetSetPrimaryAppearances"] = function(id)
+		local list = {}
+		for _, set in ipairs(world.sets) do if set.setID == id then for i, s in ipairs(set.pieces) do list[i] = { appearanceID = s, collected = world.have["look" .. s] or false } end end end
+		return list
+	end,
+	["C_Item.RequestLoadItemDataByID"] = function(id) world.requested = world.requested or {} table.insert(world.requested, id) end,
+	["C_EncounterJournal.GetDungeonEntrancesForMap"] = function(map) return map == 2 and { { name = "Old Keep", position = { x = 0.3, y = 0.7 } } } or {} end,
+	EJ_GetNumTiers = function() return 3 end, EJ_GetTierInfo = function(i) return ({ "Classic", "Midnight", "Current Season" })[i] end,
+	GetClassInfo = function(id) return ({ [8] = "Mage", [11] = "Druid" })[id] end,
+	debugprofilestop = function() world.clock = (world.clock or 0) + (world.tick or 0) return world.clock end,
+	TRANSMOG_SOURCE_1 = "Boss Drop", TRANSMOG_SOURCE_2 = "Quest", TRANSMOG_SOURCE_3 = "Vendor", TRANSMOG_SOURCE_4 = "World Drop",
 	["C_TransmogCollection.GetItemInfo"] = function(item) local l = world.looks[item] if l then return l[1], l[2] end end,
 	["C_TransmogCollection.PlayerHasTransmogItemModifiedAppearance"] = function(source) return world.have["look" .. source] or false end,
 	["C_TransmogCollection.GetAllAppearanceSources"] = function(look) return world.sources[look] end,
@@ -364,6 +413,17 @@ local api = {
 	GetNumLootItems = function() return #world.loot end, GetLootSourceInfo = function(i) return world.loot[i][1], 1 end,
 	GetLootSlotType = function(i) return world.loot[i][2] == "money" and 2 or 1 end, IsFishingLoot = function() return world.fishing or false end,
 	GetLootSlotLink = function(i) local item = world.loot[i][2] return item ~= "money" and world.link(item) or nil end,
+	GetLootSlotInfo = function(i) return 134400, "item", world.loot[i].count or 1 end,
+	-- Settings and keys. world.locked is a setting the game won't let addons change.
+	["C_CVar.GetCVar"] = function(name) return world.cvars[name] end,
+	["C_CVar.SetCVar"] = function(name, value) assert(type(value) == "string") if name == world.locked then return end world.cvars[name] = value return true end,
+	GetBindingKey = function(action) return (world.bindings or {})[action] end,
+	SetOverrideBinding = function(owner, _, key, action) assert(not W.env.InCombatLockdown(), "blocked in combat") world.overrides[key] = action end,
+	ClearOverrideBindings = function() assert(not W.env.InCombatLockdown(), "blocked in combat") world.overrides = {} end,
+	["Settings.OpenToCategory"] = function(id) world.settingsPage = id end, ["Settings.KEYBINDINGS_CATEGORY_ID"] = 7,
+	LootSlotHasItem = function(i) return world.loot[i] ~= nil and not world.loot[i].taken end,
+	LootSlot = function(i) world.asked = world.asked or {} table.insert(world.asked, i) if not world.loot[i].stuck then world.loot[i].taken = true end end,
+	ERR_INV_FULL = "Inventory is full.",
 	["C_Map.GetPlayerMapPosition"] = function() return world.spot end,
 
 	-- Tooltip position
@@ -417,7 +477,7 @@ local api = {
 	["C_TradeSkillUI.GetRecipeCooldown"] = function(id) for _, r in ipairs(world.recipes) do if r.id == id then return r.cooldown end end end,
 	["C_TradeSkillUI.GetChildProfessionInfos"] = function() return { { professionID = 2900, expansionName = "Midnight", skillLevel = 80, maxSkillLevel = 100 } } end,
 	["C_TradeSkillUI.GetConcentrationCurrencyID"] = function() return 3000 end,
-	["C_Spell.GetSpellName"] = function(id) if id > 500000 then return "Talent " .. math.floor((id - 500000) / 10) end for _, r in ipairs(world.recipes) do if r.id == id then return r.name end end end,
+	["C_Spell.GetSpellName"] = function(id) if id == 131474 or id == 131476 then return "Fishing" end if id > 500000 then return "Talent " .. math.floor((id - 500000) / 10) end for _, r in ipairs(world.recipes) do if r.id == id then return r.name end end end,
 
 	-- Lockouts, weekly
 	RequestRaidInfo = function() W.Fire("UPDATE_INSTANCE_INFO") end, GetNumSavedInstances = function() return #world.locks end,
@@ -444,7 +504,7 @@ for i, name in ipairs({ "Hated", "Hostile", "Unfriendly", "Neutral", "Friendly",
 
 local env = {}
 W.env = env
-for _, name in ipairs({ "pairs", "ipairs", "type", "tostring", "tonumber", "select", "next", "pcall", "error", "assert", "table", "string", "setmetatable", "getmetatable", "unpack", "rawget", "rawset" }) do env[name] = _G[name] end
+for _, name in ipairs({ "pairs", "ipairs", "type", "tostring", "tonumber", "select", "next", "pcall", "error", "assert", "table", "string", "setmetatable", "getmetatable", "unpack", "rawget", "rawset", "coroutine" }) do env[name] = _G[name] end
 env.math = setmetatable({ atan2 = math.atan2 }, { __index = math })
 env._G = env
 
@@ -454,7 +514,7 @@ for i = 1, 20 do OPTIONAL["ChatFrame" .. i] = true end
 
 for name, value in pairs(api) do
 	local space, member = name:match("^([%w_]+)%.(.+)$")
-	local always = name == "Enum" or name == "SlashCmdList" or name:find("^FACTION_STANDING_LABEL")
+	local always = name == "Enum" or name == "SlashCmdList" or name:find("^FACTION_STANDING_LABEL") or name:find("^TRANSMOG_SOURCE_%d")
 	if space then
 		env[space] = env[space] or {}
 		if has[name] then env[space][member] = value end
@@ -467,6 +527,8 @@ setmetatable(env, { __index = function(_, name)
 	if has[name] and api[name] == nil and not OPTIONAL[name] then W.missing["(not simulated) " .. name] = 1 end
 end })
 
+env.LootFrame = newWidget("Frame")
+env.LootFrame.strata = "HIGH"
 env.UIParent, env.Minimap = newWidget("Frame"), newWidget("Frame")
 env.UIParent.width, env.UIParent.height = 1400, 800
 env.GameTooltip, env.ItemRefTooltip = newWidget("GameTooltip"), newWidget("GameTooltip")
@@ -493,6 +555,8 @@ world.canvas.GetScale = function(self) return self.scale end
 env.WorldMapFrame.GetCanvas = function() return world.canvas end
 env.WorldMapFrame.GetMapID = function() return world.viewing or world.map end
 world.map, world.at, world.facing = 1, { 4500, 4500 }, 0
+world.overrides = {}
+world.cvars = { Sound_SFXVolume = "0.5", Sound_MusicVolume = "0.4", Sound_AmbienceVolume = "0.6", SoftTargetInteract = "1", SoftTargetInteractArc = "0", SoftTargetInteractRange = "10.000000" }
 world.maps = { { mapID = 9, name = "Azeroth", mapType = 1 }, { mapID = 1, name = "Elwynn Forest", mapType = 3 }, { mapID = 2, name = "Nagrand", mapType = 3 },
 	{ mapID = 3, name = "Nagrand", mapType = 3 }, { mapID = 4, name = "Deep Cave", mapType = 5 } }
 for i = 1, 10 do env["MerchantItem" .. i], env["MerchantItem" .. i .. "ItemButton"] = newWidget("Frame"), newWidget("Button", nil, nil, i) end

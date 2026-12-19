@@ -209,14 +209,20 @@ local function placeCells(parent, cells, page, depth, isDetail)
 	end
 end
 
+local function linkOf(row)
+	if type(row.link) == "function" then return row.link() end
+	return row.link
+end
+
 local function showTip(button)
 	local row = button.row
 	if not row or not (row.tip or row.link) then return end
 	GameTooltip:SetOwner(button, "ANCHOR_CURSOR_RIGHT", 16, 0)
-	if type(row.link) == "number" then
-		GameTooltip:SetItemByID(row.link)
-	elseif row.link then
-		GameTooltip:SetHyperlink(row.link)
+	local link = linkOf(row)
+	if type(link) == "number" then
+		GameTooltip:SetItemByID(link)
+	elseif link then
+		GameTooltip:SetHyperlink(link)
 	end
 	if row.tip then row.tip(GameTooltip) end
 	GameTooltip:Show()
@@ -274,7 +280,8 @@ local function createRow(button)
 		if which == "RightButton" then
 			if row.char then characterMenu(self, row.char) end
 		elseif row.link and IsModifiedClick() then
-			local link = type(row.link) == "number" and select(2, C_Item.GetItemInfo(row.link)) or row.link
+			local link = linkOf(row)
+			link = type(link) == "number" and select(2, C_Item.GetItemInfo(link)) or link
 			if type(link) == "string" then HandleModifiedItemClick(link) end
 		elseif line.key then
 			local id = line.page.id
@@ -404,7 +411,7 @@ function redraw()
 	window.empty:SetShown(count == 0)
 	if count == 0 then
 		window.empty:SetText((searches[current] or "") ~= "" and "Nothing matches your search."
-			or page.empty or "Nothing recorded yet. Log in to each character once, and open its bank, mailbox\nand profession windows to record those too.")
+			or type(page.empty) == "function" and page.empty() or page.empty or "Nothing recorded yet. Log in to each character once, and open its bank, mailbox\nand profession windows to record those too.")
 	end
 end
 

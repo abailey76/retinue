@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.5.0 (test build)
+
+- **One fishing key.** Press it to cast, and again when it bites. Choose it under Options, Fishing key. It never fishes
+  for you: every cast and every catch is your key press.
+- **Louder splash.** Sound effects go up and music goes off while you fish. Your settings come back 8 seconds after the
+  last cast, when combat starts, or when you log out.
+- **Fishing log.** What each character has caught, by zone, under Gathering. Choose **Fish caught** at the top. Places you've
+  fished show on the maps in blue.
+- **Faster auto loot.** Takes everything at once and keeps the loot window out of sight. It needs the game's Auto Loot,
+  and the window comes back if something can't be taken. It steps aside for Speedy AutoLoot.
+- **Transmog page.** The looks this character could collect and hasn't: by raid, dungeon and boss with the difficulty, as
+  sets with the nearest to complete first, or by other source. Cmd-click or Ctrl-click an item to try it on, or click
+  to point the arrow at an entrance. It follows the class and filters set in the game's Appearances window.
+- **How to raise each reputation.** Open a faction on the Reputations page for notes on how to raise it, world quests
+  up now that count (click one for directions), and what has raised it for you so far. The notes were
+  checked for patch 12.1.7.
+- **Every missing recipe says where to get it.** If the game doesn't say, Retinue tells you so and shows where the recipe is listed.
+  If it hasn't looked yet, it says which window to open. Missing recipes are now grouped by expansion.
+- **Expansions a character hasn't learned** show under each profession, with where to find a trainer.
+- **Look it up on Wowhead** under each recipe and faction gives you a link to copy.
+
 ## 0.3.0 (test build)
 
 - **Reputation gained**: today, yesterday and over 7 days, for each character. Choose **Gained** at the top of the

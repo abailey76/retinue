@@ -2,7 +2,7 @@
 
 Retinue remembers what each of your characters has and is doing, so you can look it up without
 logging in to them. It does the job Altoholic does, and adds a few everyday conveniences so you need
-fewer addons overall. It's one small addon: twelve Lua files, no libraries, no network use. It's for
+fewer addons overall. It's one small addon: seventeen Lua files, no libraries, no network use. It's for
 Retail only.
 
 **This is an early test build.** It loads and records characters in the game, but most features have only
@@ -34,9 +34,11 @@ for how to install it and what to check.
 - **Shopping list.** Open a recipe and click **Add to shopping list**. Retinue adds up the materials, shows who has
   them and how many are still to get, and takes recipes off as you craft them.
 - **Currencies.** The ones you can transfer between your characters, with totals and who has them.
-- **Gathering.** Every place you've picked herbs or mined ore, on the game's world map, and on a map of each zone in Retinue.
-- **Reputations.** The best standing, who has it, and what each character gained today, yesterday and over
+- **Gathering.** What you've caught fishing, and every place you've fished, picked herbs or mined ore, on the game's world map, and on a map of each zone in Retinue.
+- **Reputations.** How to raise each one, with world quests that count today. Also the best standing, who has it, and what each character gained today, yesterday and over
   7 days. Includes renown, friendships and paragon rewards.
+- **Transmog.** Looks your current character could collect and hasn't, by raid, dungeon and boss, as sets nearest to
+  complete, or by other source. Read afresh each session and not saved.
 - **Weekly.** Great Vault progress, keystone and rating. After the weekly reset, it shows who
   has a reward waiting.
 - **Timers.** Mail, auctions, bids, raid lockouts, crafting cooldowns and concentration, soonest first.
@@ -57,6 +59,9 @@ Each has its own switch under **Options**, and you can use any of them without t
 | **Sell junk** | Sells your grey items when you open a merchant | Off |
 | **Repair** | Repairs your gear at a merchant, with your own gold or the guild bank's first. If the guild bank can't pay, you do | Off |
 | **Tint known items** | Colors recipes, mounts, pets and toys you already have green, at merchants and in auction house search results | On |
+| **Faster auto loot** | Takes everything at once with no loot window. Needs the game's Auto Loot on | On |
+| **Fishing key** | One key that casts, then reels in. You still press it each time. It can't be used in combat | Not set |
+| **Louder splash** | Sound effects up and music off while you fish, then back to your own settings | On |
 | **Mail to my characters** | Adds a menu of your characters beside the To box. It fills in the name; you still send the mail | On |
 | **Tooltip position** | Shows tooltips at the mouse, for things in the world or for everything | Game's choice |
 | **Player and creature tooltips** | Class colors and extra details. See [below](#player-and-creature-tooltips) | On |
@@ -129,7 +134,9 @@ repair or move the tooltip.
 | Addon | What Retinue covers | What you'd give up |
 |---|---|---|
 | **Altoholic** | Characters, items, professions and the rest of the list above | Quests. See also [Known limitations](#known-limitations) |
-| **Leatrix Plus** | Selling junk and repairing | Everything else it does |
+| **Leatrix Plus** | Selling junk, repairing and faster auto loot | Everything else it does |
+| **Better Fishing** | One key to cast and reel in, and louder sound | Casting with a double-click |
+| **Speedy AutoLoot** | Taking everything at once with no loot window | Its other settings |
 | **TipTac** | Class colors, nearly all of its default information, and tooltips at the mouse | Buff and debuff icons, raid marker and role icons, its extra details on items and links, fonts and other styling |
 | **Postal** | Picking your own characters as recipients. The game's own **Open All Mail** button does the rest | Its other mail tools |
 | **AlreadyKnown** | Tinting known items | Choosing the color |
@@ -199,6 +206,10 @@ errors from any addon → Errors.lua → Views.lua
 | `Views.lua` | Describes each page as columns and rows |
 | `Window.lua` | Draws, searches and sorts any page |
 | `Trees.lua` | Draws a talent tree inside the window |
+| `Loot.lua` | Faster auto loot |
+| `Fishing.lua` | The fishing key, the louder splash and the log |
+| `Looks.lua` | Finds missing appearances, a little each frame |
+| `Guide.lua` | Notes on raising each reputation. Needs checking after each patch |
 | `Tooltip.lua` | Adds lines to item tooltips |
 | `Helpers.lua` | Merchants, mail recipients, known items and tooltip position |
 | `Waypoints.lua` | `/way`, the list of waypoints and the arrow |

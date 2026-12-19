@@ -666,6 +666,156 @@ def test_reputation_gained_each_day(factions):
     assert lines(c)[1] == "  Aldra | +1 | +1"
 
 
+def opened(c, name):
+    """What a faction opens to on the Reputations page."""
+    c.rows("reputations", search=name, mode="Standing")
+    at = next(i for i, text in enumerate(lines(c), 1) if text.startswith(name))
+    press(c, at)
+    found = lines(c)[at:]
+    press(c, at)
+    return [x.strip() for x in found]
+
+
+def test_how_to_raise_a_reputation(factions):
+    c = factions
+    c.do("""table.insert(world.factions, { name = "Magisters", id = 2711, value = 100, wide = true })
+        world.tasks = { [1] = { { questID = 801, mapID = 1, x = 0.4, y = 0.6 }, { questID = 802, mapID = 1, x = 0.1, y = 0.1 } }, [2] = { { questID = 801, mapID = 1, x = 0.4, y = 0.6 } } }
+        world.taskRep = { [801] = 2711, [802] = 5 } W.Fire('UPDATE_FACTION') W.Advance(1)""")
+    shown = opened(c, "Magisters")
+    assert any("Saltheril's Soiree" in x and x.startswith("How to raise it") for x in shown)
+    assert [x for x in shown if "Task" in x] == ["World quests now | Task 801  Elwynn Forest  1h 30m left"]
+    assert shown[-1] == "Look it up on Wowhead..."
+    assert any("No notes" in x for x in opened(c, "Ravens"))
+    assert [r[0] for r in c.rows("reputations", search="soiree")] == ["Magisters"]   # the notes can be searched
+
+
+def test_what_raised_a_reputation(factions):
+    c = factions
+    rep(c, 150)
+    c.w.Fire("QUEST_TURNED_IN", 77, 0, 0)
+    rep(c, 400)
+    c.w.Advance(60)
+    rep(c, 410)
+    rep(c, 300)   # a loss isn't recorded
+    assert [x for x in opened(c, "Ravens") if "+" in x] == ["Raised so far by | Quest: Errand 77  +250", "Stormwind City  +60"]
+    for i in range(9):
+        c.do(f"W.env.GetRealZoneText = function() return 'Zone {i}' end")
+        rep(c, 500 + i)
+        c.w.Advance(60)
+    assert c.eval("(function() local n = 0 for _ in pairs(db.repFrom[2650]) do n = n + 1 end return n end)()") == 6
+
+
+def test_gains_from_elsewhere_have_no_place(factions):
+    d = alt(factions)
+    d.do("table.insert(world.factions, { name = 'Shared', id = 2651, value = 900, wide = true })")
+    d.login()
+    assert gained(d)["Shared"][0] == "+800" and d.eval("next(db.repFrom)") is None
+    rep(d, 950, 2651)
+    assert d.eval("db.repFrom[2651]['Stormwind City'].n") == 50
+
+
+def test_notes_fit_on_a_line(client):
+    ids = client.eval("(function() local t = {} for id = 1, 4000 do for _, note in ipairs(ns.RepNotes(id)) do t[#t + 1] = note end end return t end)()")
+    notes = list(ids.values())
+    assert len(notes) > 150 and max(len(n) for n in notes) <= 95
+
+
+WARDROBE = """
+    for id, name in pairs({ [801] = "Iron Helm", [802] = "Robe of Ash", [803] = "Plain Hood", [804] = "Owned Hat", [805] = "Duelist Cowl" }) do world.items[id] = { name = name, quality = 3, class = 4, subclass = 1 } end
+    world.wardrobe = { [1] = { 1, 3, 4, 5, 999 }, [4] = { 2 } }
+    world.lookSources = { [1] = { { id = 11, item = 801, kind = 1 }, { id = 12, item = 801, kind = 1 } }, [2] = { { id = 21, item = 802, kind = 1, cat = 4 }, { id = 22, item = 803, kind = 3 } },
+        [3] = { { id = 31, item = 803, kind = 2 }, { id = 32, item = 803, kind = 4 } }, [4] = { { id = 41, item = 804, kind = 1 } }, [5] = { { id = 51, item = 805, kind = 6 } }, [999] = { { id = 99, item = 804, kind = 1 } } }
+    local function drop(boss, place, kind, tiers, ...) return { encounter = boss, instance = place, instanceType = kind, tiers = tiers, difficulties = { ... } } end
+    world.drops = { [11] = { drop("Warden", "Old Keep", 1, { "Classic", "Current Season" }, "Normal") }, [12] = { drop("Warden", "Old Keep", 1, { "Classic", "Current Season" }, "Heroic") },
+        [21] = { drop("Queen", "Void Hall", 2, { "Midnight" }, "Mythic"), drop("Warden", "Old Keep", 1, { "Classic" }) }, [41] = { drop("Warden", "Old Keep", 1, { "Classic" }) } }
+    world.have.look41 = true
+    world.sets = { { setID = 1, name = "Ash Regalia", description = "Mythic", label = "Void Hall", validForCharacter = true, pieces = { 41, 21, 11 } },
+        { setID = 2, name = "Plain Garb", label = "Quests", validForCharacter = true, pieces = { 31 } }, { setID = 3, name = "Other class", validForCharacter = false, pieces = { 31 } },
+        { setID = 4, name = "Finished", validForCharacter = true, pieces = { 41 } }, { setID = 5, name = "Alliance or Horde", validForCharacter = true, requiredFaction = "Neither", pieces = { 31 } } }"""
+
+
+def frames(c, most=200):
+    """Lets the search for missing looks run. Returns how many frames it took."""
+    for n in range(most):
+        if not c.eval("ns.looks.runner.shown"):
+            return n
+        c.do("ns.looks.runner.scripts.OnUpdate(ns.looks.runner, 0.02)")
+    raise AssertionError("never finished")
+
+
+def transmog(c, mode="Raids and dungeons", search=""):
+    c.rows("transmog", search=search, mode=mode)
+    frames(c)
+    return c.rows("transmog", search=search, mode=mode)
+
+
+def test_missing_looks_by_instance(client):
+    client.do(WARDROBE)
+    assert client.rows("transmog") == [] and "Looking through" in client.env.RetinueWindow.empty.text
+    # The old dungeon stays under its own expansion, though it's in this season's list too.
+    assert transmog(client) == [["Void Hall", "Raid", "1", ""], ["Old Keep", "Dungeon", "2", ""]]
+    assert [h for h in headings(client)] == ["Midnight", "Classic"]
+    assert "For Mage" in client.env.RetinueWindow.footer.text
+    client.rows("transmog", search="warden")
+    press(client, 2)
+    assert lines(client)[2:] == ["  Point the arrow at the entrance", "  Warden | 2"]
+    press(client, 4)
+    assert [x.strip() for x in lines(client)[4:]] == ["Iron Helm | Head | Normal, Heroic", "Robe of Ash | Chest"]
+    client.do("W.linked = nil W.env.IsModifiedClick = function() return true end W.env.HandleModifiedItemClick = function(link) W.linked = link end")
+    client.do("local b = W.DrawList(W.env.RetinueWindow.list, 30)[5] b.scripts.OnClick(b, 'LeftButton') W.env.IsModifiedClick = function() return false end")
+    assert client.eval("W.linked") == "look:11"   # the link of that version, for trying it on
+    press(client, 3)
+    assert "Going to Old Keep (Nagrand, 30.0, 70.0)" in list(client.w.chat.values())[-1]
+    assert client.problems() == ({}, {})
+
+
+def test_looks_from_other_sources(client):
+    client.do(WARDROBE)
+    assert transmog(client, "Other sources") == [["Plain Hood", "Head", "Also: World Drop"]]
+    assert headings(client) == ["Quest"]
+
+
+def test_sets_nearest_to_complete(client):
+    client.do(WARDROBE)
+    assert transmog(client, "Sets") == [["Ash Regalia  Mythic", "Void Hall", "1 / 3", "2"], ["Plain Garb", "Quests", "0 / 1", "1"]]
+    press(client, 2)
+    assert [x.strip() for x in lines(client)[2:4]] == ["Robe of Ash | Queen, Void Hall (Mythic) | Chest", "Iron Helm | Warden, Old Keep (Normal) | Head"]
+
+
+def test_collecting_a_look_takes_it_off(client):
+    client.do(WARDROBE)
+    transmog(client)
+    client.do("world.have.look21 = true W.Fire('TRANSMOG_COLLECTION_SOURCE_ADDED', 21) W.Advance(1)")
+    assert client.rows("transmog") == [["Old Keep", "Dungeon", "1", ""]]
+    assert client.rows("transmog", mode="Sets")[0][2:] == ["2 / 3", "1"]
+    # Choosing another class in the game's window reads them again.
+    client.do("world.classFilter = 11 W.Fire('TRANSMOG_COLLECTION_UPDATED') W.Advance(1)")
+    client.rows("transmog")
+    assert client.eval("ns.looks.runner.shown")
+    frames(client)
+    client.rows("transmog", mode="Raids and dungeons")
+    assert "For Druid" in client.env.RetinueWindow.footer.text
+
+
+def test_looks_are_read_a_little_at_a_time(client):
+    client.do(WARDROBE + " world.tick = 3")
+    client.rows("transmog")
+    client.do("world.combat = true")
+    client.do("W.env.InCombatLockdown = function() return true end ns.looks.runner.scripts.OnUpdate(ns.looks.runner, 0.02)")
+    assert client.eval("ns.looks.progress") == 0   # not in combat
+    client.do("W.env.InCombatLockdown = function() return false end")
+    assert frames(client) > 3
+    assert len(client.rows("transmog")) == 2
+
+
+def test_names_that_have_not_arrived_are_asked_for_once(client):
+    client.do(WARDROBE + " world.items[803] = nil")
+    assert transmog(client, "Other sources")[0][0] == "Item 803"
+    client.do("world.items[803] = { name = 'Plain Hood', quality = 1 } W.Fire('ITEM_DATA_LOAD_RESULT', 803, true) W.Advance(1)")
+    assert client.rows("transmog", mode="Other sources")[0][0] == "Plain Hood"
+    assert list(client.world.requested.values()) == [803]
+
+
 def test_account_wide_reputation_counts_once(factions):
     rep(factions, 600, 2651)
     d = alt(factions).login()
@@ -731,16 +881,186 @@ def test_a_zone_without_a_picture_still_shows_its_nodes(client):
     assert canvas.note.shown and canvas.top.children[1].shown
 
 
+def pile(c, size, stuck=0, auto=True):
+    """Opens a corpse with that many items, some of which can't be taken."""
+    c.do(f"world.asked = {{}} world.loot = {{}} for i = 1, {size} do world.loot[i] = {{ 'Creature-0-1', 2592, stuck = i <= {stuck} }} end")
+    c.w.Fire("LOOT_READY", auto)
+    c.w.Fire("LOOT_OPENED", auto, False)
+
+
+def hidden(c):
+    return c.eval("W.env.LootFrame:GetParent() ~= W.env.UIParent")
+
+
+def asked(c):
+    return len(list(c.world.asked.values()))
+
+
+def test_fast_loot_takes_everything(client):
+    client.do("W.env.LootFrame:SetParent(W.env.UIParent) W.env.LootFrame:SetFrameStrata('HIGH')")
+    pile(client, 4)
+    assert asked(client) == 4 and hidden(client) and client.eval("W.env.LootFrame.parent.alpha") == 0
+    client.w.Fire("LOOT_CLOSED")
+    client.w.Advance(1)
+    assert not hidden(client) and client.eval("W.env.LootFrame.strata") == "HIGH"
+    # A large pile goes in batches.
+    pile(client, 22)
+    assert asked(client) == 10
+    client.w.Advance(1)
+    assert asked(client) == 22 and hidden(client)
+    assert client.ns.errors["fast loot"] is None and client.problems() == ({}, {})
+
+
+def test_fast_loot_brings_the_window_back(client):
+    client.do("W.env.LootFrame:SetParent(W.env.UIParent) W.env.LootFrame:SetFrameStrata('HIGH')")
+    for event in (None, ("LOOT_BIND_CONFIRM", 1), ("UI_ERROR_MESSAGE", 3, "Inventory is full.")):
+        pile(client, 3, stuck=1)
+        assert hidden(client)
+        if event:
+            client.w.Fire(*event)
+        else:
+            client.w.Advance(3)
+        assert not hidden(client)
+        client.w.Fire("LOOT_CLOSED")
+        client.w.Advance(1)
+
+
+def test_fast_loot_leaves_the_game_alone(client):
+    client.do("W.env.LootFrame:SetParent(W.env.UIParent) W.env.LootFrame:SetFrameStrata('HIGH')")
+    pile(client, 3, auto=False)   # Auto Loot is off, or its key is held
+    assert asked(client) == 0 and not hidden(client)
+    client.world.speedy = True
+    pile(client, 3)
+    client.world.speedy = False
+    client.ns.options.fastLoot = False
+    pile(client, 3)
+    assert asked(client) == 0 and not hidden(client)
+
+
+FISH = "CLICK RetinueFishButton:LeftButton"
+
+
+def cast_line(c):
+    c.w.Fire("UNIT_SPELLCAST_CHANNEL_START", "player", "cast", 131476)
+
+
+def reel_in(c, *items, x=0.5):
+    """Ends the cast. Each item is (id, how many)."""
+    c.w.Fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", "cast", 131476)
+    if items:
+        c.do(f"world.items[900] = {{ name = 'Lynxfish', quality = 1, class = 7, subclass = 8 }} world.items[901] = {{ name = 'Old Boot', quality = 0, class = 15, subclass = 0 }} world.spot = {{ x = {x}, y = 0.5 }} "
+             f"world.fishing = true world.loot = {{ {', '.join('{ %r, %d, count = %d }' % ('GameObject-0-9', i, n) for i, n in items)} }}")
+        c.w.Fire("LOOT_READY", True)
+        c.w.Fire("LOOT_OPENED", True, False)
+        c.w.Fire("LOOT_CLOSED")
+        c.do("world.fishing = false")
+
+
+def test_one_key_casts_and_reels_in(client):
+    c = client
+    c.do(f"world.bindings = {{ ['{FISH}'] = 'F' }}")
+    button = c.env.RetinueFishButton
+    assert (button.attributes.type, button.attributes.spell) == ("spell", 131474)
+    cast_line(c)
+    assert c.world.overrides.F == "INTERACTTARGET"
+    assert (c.world.cvars.SoftTargetInteract, c.world.cvars.Sound_SFXVolume, c.world.cvars.Sound_MusicVolume) == ("3", "1", "0")
+    reel_in(c)
+    assert c.world.overrides.F is None          # the next press casts again
+    c.w.Advance(5)
+    cast_line(c)
+    c.w.Advance(6)
+    assert c.world.cvars.Sound_MusicVolume == "0"   # still fishing, so nothing flickers between casts
+    reel_in(c)
+    c.do("world.cvars.Sound_AmbienceVolume = '0.9'")   # changed by you meanwhile: it stays
+    c.w.Advance(20)
+    v = c.world.cvars
+    assert (v.SoftTargetInteract, v.SoftTargetInteractRange, v.Sound_SFXVolume, v.Sound_MusicVolume, v.Sound_AmbienceVolume) == ("1", "10.000000", "0.5", "0.4", "0.9")
+    assert c.ns.errors.fishing is None and c.problems() == ({}, {})
+
+
+def test_fishing_lets_go_for_combat(client):
+    c = client
+    c.do(f"world.bindings = {{ ['{FISH}'] = 'F' }}")
+    cast_line(c)
+    c.w.Fire("PLAYER_REGEN_DISABLED")
+    assert c.world.overrides.F is None and c.world.cvars.Sound_MusicVolume == "0.4"
+    c.do("W.env.InCombatLockdown = function() return true end")
+    reel_in(c)
+    cast_line(c)
+    reel_in(c)
+    c.do("W.env.InCombatLockdown = function() return false end")
+    c.w.Fire("PLAYER_REGEN_ENABLED")
+    assert c.ns.errors.fishing is None and c.world.overrides.F is None
+
+
+def test_borrowed_settings_come_back_after_a_crash(client):
+    cast_line(client)
+    assert client.world.cvars.Sound_MusicVolume == "0" and client.eval("W.env.RetinueDB.fishing.before.Sound_MusicVolume.old") == "0.4"
+    d = Client(client.w.serialize(client.env["RetinueDB"]))   # no logout, so nothing was put back
+    d.do("world.cvars.Sound_MusicVolume, world.cvars.Sound_SFXVolume = '0', '1'")
+    d.login()
+    assert d.world.cvars.Sound_MusicVolume == "0.4" and d.eval("db.fishing.before") is None
+
+
+def test_fishing_without_the_key_or_the_setting(client):
+    c = client
+    cast_line(c)                                # cast from the spellbook, with no key chosen
+    assert c.eval("next(world.overrides)") is None and c.world.cvars.SoftTargetInteract == "1" and c.ns.me.fish.casts == 1
+    c.w.Fire("UNIT_SPELLCAST_CHANNEL_START", "player", "cast", 12345)     # some other spell
+    c.w.Fire("UNIT_SPELLCAST_CHANNEL_START", "party1", "cast", 131476)
+    assert c.ns.me.fish.casts == 1
+    reel_in(c)
+    c.w.Advance(20)
+    c.do(f"world.bindings = {{ ['{FISH}'] = 'F' }} world.locked = 'SoftTargetInteract' ns.options.fishSound = false")
+    cast_line(c)
+    assert "Enable Interact Key" in list(c.w.chat.values())[-1] and c.world.cvars.Sound_MusicVolume == "0.4"
+    c.ns.ChooseFishingKey()
+    assert c.world.settingsPage == 7
+
+
+def test_fishing_log(client):
+    c = client
+    assert c.rows("nodes", mode="Fish caught") == []
+    cast_line(c)
+    reel_in(c, (900, 2), (901, 1))
+    cast_line(c)
+    reel_in(c)                                  # it got away
+    cast_line(c)
+    reel_in(c, (900, 1))
+    assert [r[:2] + r[3:] for r in c.rows("nodes", mode="Fish caught")] == [["Lynxfish", "3", "Aldra"], ["Old Boot", "1", "Aldra"]]
+    assert headings(c) == ["Elwynn Forest"] and c.env.RetinueWindow.footer.text == "3 casts so far"
+    assert c.rows("nodes", mode="Places")[0][:4] == ["Elwynn Forest", "", "", "1"]
+    assert map_icons(c).startswith("Fishing spot 500")
+    c.ns.options.mapNodes = "herb"
+    assert map_icons(c) == ""
+    press(c, 1)
+    assert "Fishing|r 1" in c.env.RetinueWindow.canvases.map.info.text
+    d = Client()
+    d.world.guid = "Player-1-0999"
+    d.login()
+    d.ns.Import(c.ns.Export(), "Other")
+    assert len(d.rows("nodes", mode="Fish caught")) == 2
+
+
+def test_nothing_fishes_for_you():
+    """The line this must not cross: every cast and catch is a key press. Nothing may cast, interact or look for a bite."""
+    import re
+    from pathlib import Path
+    code = re.sub(r"--.*", "", "\n".join(p.read_text() for p in Path("Retinue").glob("*.lua")))
+    for name in ("CastSpell", "InteractUnit", "UseItemByName", "RunMacro", "RunBinding", "SoundHandle", "UNIT_SPELLCAST_INTERRUPTED", ":Click(", "PLAYER_SOFT_INTERACT_CHANGED"):
+        assert name not in code, name
+
+
 def test_other_loot_is_not_a_node(client):
     gather(client, "Creature-0-1", [700])                # a herbalist's corpse
     gather(client, "GameObject-0-1", [700, "'money'"])   # a chest
     gather(client, "GameObject-0-2", [2589])             # a crate of cloth
     client.do("world.fishing = true")
-    gather(client, "GameObject-0-3", [700])
+    gather(client, "GameObject-0-3", [700])              # a herb on a hook counts as fishing
     client.do("world.fishing = false")
     client.do("W.env.C_Map.GetPlayerMapPosition = function() end")   # in a dungeon
     gather(client, "GameObject-0-4", [700])
-    assert nodes(client) == []
+    assert [n[1] for n in nodes(client)] == ["fish"]
 
 
 def map_icons(c):
@@ -768,7 +1088,7 @@ def test_gathering_page(client):
     assert client.rows("nodes") == []
     gather(client, "GameObject-0-1", [700], x=0.25, name="Leaf")
     gather(client, "GameObject-0-2", [701], x=0.75, name="Vein")
-    assert client.rows("nodes") == [["Elwynn Forest", "1", "1", "Just now"]]
+    assert client.rows("nodes") == [["Elwynn Forest", "1", "1", "", "Just now"]]
     assert len(client.rows("nodes", search="vein")) == 1
     client.ns.Open("nodes", "")
     press(client, 1)
@@ -852,7 +1172,7 @@ def test_recipes_open_to_their_materials(client):
         press(client, row)
     # Qualities count together, and the optional part is left out.
     assert lines(client)[3:] == ["    Midnight | 80 / 100 | 1", "      Mageweave Bag", "        Linen Cloth | 5 needed | 20 owned", "        The Scarlet Key | 3 needed | 0 owned",
-                                 "        Add to shopping list...", "        Open in the profession window", "    Classic | 1"]
+                                 "        Add to shopping list...", "        Open in the profession window", "        Look it up on Wowhead...", "    Classic | 1"]
     # Expand all stops short of the recipes, which can run to thousands.
     client.ns.Open("professions", "")
     client.do("local w = W.env.RetinueWindow w.expand.scripts.OnClick(w.expand)")
@@ -893,8 +1213,47 @@ def test_where_to_get_missing_recipes(client):
     open_profession(client)
     assert client.rows("professions", mode="Missing recipes") == [["Hood", "Aldra", "Vendor: Tam   Cost: 50g"]]
     assert len(client.rows("professions", search="vendor")) == 1
+    press(client, 3)
+    assert [x.strip() for x in lines(client)[3:5]] == ["Where | Vendor: Tam", "Where | Cost: 50g"]
+
+
+def test_every_missing_recipe_says_something(client):
+    client.do(BOOK + """ world.recipes[5] = { id = 5, name = "Sash", learned = false, cat = 1 }
+        world.categories = { [1] = { name = "Garments", uiOrder = 1 } }""")
+    open_profession(client)
+    rows = {r[0]: r[2] for r in client.rows("professions", mode="Missing recipes")}
+    assert rows == {"Hood": "Vendor: Tam   Cost: 50g", "Sash": "The game doesn't say. It's listed under Garments"}
+    assert lines(client) is not None and client.eval("db.unlearned[5].tier") == "Midnight"
+    # Recorded by an older version: the game is asked, and if it won't answer, the page says what to do.
+    client.do("db.sources = {} db.unlearned = {} W.env.C_TradeSkillUI.GetRecipeSourceText = function(id) return id == 3 and 'Trainer' or nil end")
+    d = alt(client).login()
+    d.do("W.env.C_TradeSkillUI.GetRecipeSourceText = function(id) return id == 3 and 'Trainer' or nil end")
+    rows = {r[0]: r[2] for r in d.rows("professions", mode="Missing recipes")}
+    assert rows["Recipe 3"] == "Trainer" and rows["Recipe 5"] == "Open the Tailoring window to find out"
+    # Learning one takes it off the list.
+    client.do("world.recipes[5].learned = true")
+    open_profession(client)
+    assert client.eval("db.unlearned[5]") is None
+
+
+def test_wowhead_link(client):
+    client.do(BOOK)
+    open_profession(client)
+    client.rows("professions", search="hood", mode="Missing recipes")
+    press(client, 3)
+    assert lines(client)[-1].strip() == "Look it up on Wowhead..."
+    press(client, len(lines(client)))
+    assert client.eval("W.env.RetinueDialog.box:GetText()") == "https://www.wowhead.com/spell=3"
+
+
+def test_expansions_not_learned(client):
+    client.do("""W.env.C_TradeSkillUI.GetChildProfessionInfos = function() return { { professionID = 2900, expansionName = "Midnight", skillLevel = 80, maxSkillLevel = 100 },
+        { professionID = 2800, expansionName = "Khaz Algar", skillLevel = 0, maxSkillLevel = 0 } } end""")
+    open_profession(client)
+    client.rows("professions", search="tailoring", mode="Skills")
     press(client, 2)
-    assert lines(client)[2:4] == ["  Where | Vendor: Tam", "  Where | Cost: 50g"]
+    press(client, 3)
+    assert lines(client)[4] == "    Khaz Algar | Not learned | Trainer: Dornogal"
 
 
 def test_can_make_now(client):
@@ -907,7 +1266,7 @@ def test_can_make_now(client):
     client = d
     assert client.rows("professions", search="bag", mode="Can make now")[0] == ["Bag", "8", "Aldra"]   # both bring 20 cloth
     press(client, 3)
-    assert lines(client)[3:] == ["    5 x Linen Cloth | 40 owned", "    Add to shopping list..."]
+    assert lines(client)[3:] == ["    5 x Linen Cloth | 40 owned", "    Add to shopping list...", "    Look it up on Wowhead..."]
 
 
 def test_worth_making(client):
@@ -944,10 +1303,10 @@ def test_shopping_list(client):
     assert client.rows("professions", mode="Shopping list") == []
     client.rows("professions", search="bag", mode="Known recipes")
     press(client, 3)
-    assert lines(client)[-2:] == ["    Add to shopping list...", "    Open in the profession window"]
-    press(client, len(lines(client)))
+    assert lines(client)[-3:-1] == ["    Add to shopping list...", "    Open in the profession window"]
+    press(client, len(lines(client)) - 1)
     assert client.world.openedRecipe == 1
-    shop(client, len(lines(client)) - 1, "3")
+    shop(client, len(lines(client)) - 2, "3")
     client.do("ns.SetShopping(2, 2)")
     # 3 bags need 15 cloth and 2 robes need 20, so the two share what's owned.
     assert client.rows("professions", search="", mode="Shopping list") == [["Linen Cloth", "35", "20", "15"], ["The Scarlet Key", "2", "0", "2"], ["Bag", "x3", "", "Aldra"], ["Robe", "x2", "", "Aldra"]]
@@ -1209,7 +1568,7 @@ def test_every_view_draws(client):
             client.do("""local w = W.env.RetinueWindow
                 for _, b in ipairs(W.DrawList(w.list, 20)) do if b.row then b.scripts.OnEnter(b) b.scripts.OnClick(b, 'RightButton') end end""")
     nav = sum(1 for b in client.env.RetinueWindow.nav.values() if b.shown)
-    assert nav == 12
+    assert nav == 13
 
 
 def test_totals_and_tooltip_across_characters(client):

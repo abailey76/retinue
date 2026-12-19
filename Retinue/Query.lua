@@ -87,7 +87,7 @@ function ns.ItemLabel(id)
 end
 
 function ns.RecipeName(id)
-	local known = ns.db.recipes[id]
+	local known = ns.db.recipes[id] or ns.db.unlearned[id]
 	return known and known.name or C_Spell.GetSpellName(id) or ("Recipe " .. id)
 end
 

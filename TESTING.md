@@ -17,6 +17,42 @@ Retinue is for Retail only. It's safe to run alongside Altoholic, Pawn and RareS
 
 To see errors from any addon, type `/ret errors`. If Retinue won't open, type `/console scriptErrors 1` instead.
 
+## New in 0.5.0
+
+**Fishing.** Choose a key under **Options**, **Fishing key**. Turn off Better Fishing and any other fishing addon.
+
+1. Press the key. Do you cast? Press it when the bobber splashes. Do you reel in and get the fish?
+2. Try a few casts in a row, at different angles. Does it ever miss the bobber?
+3. Is the splash louder and the music off? Wait 10 seconds after the last cast. Is your sound back as it was?
+4. Get attacked while fishing. Does the key stop, with no "blocked" message?
+5. Open **Gathering** and choose **Fish caught**. Is the count right? Is there a blue-edged icon on the map?
+6. Use the key near a player, pet or mailbox. Does it reel in, or pick them instead?
+
+**Faster auto loot.** Turn on Auto Loot in the game's settings, and turn off Speedy AutoLoot and any other addon that loots.
+
+1. Loot some enemies. Is it quick, with no loot window?
+2. Loot a large pile, such as after pulling a whole room. Is everything taken, with no disconnect?
+3. Fill your bags and loot something. Does the window come back?
+4. Hold the key that skips Auto Loot. Does the window work as usual?
+5. Gather a herb. Does it still show on the Gathering page?
+
+**Transmog.** Open the page and let it finish reading.
+
+1. How long does it take, and does the game stutter meanwhile?
+2. Pick a boss you know. Are the missing items and difficulties the same as in the game's Appearances window?
+3. Choose **Sets** at the top. Does the count for a set match the game's?
+4. Cmd-click or Ctrl-click an item. Does the right version show in the dressing room?
+5. Collect a missing look. Does it leave the list?
+6. Choose another class in the game's Appearances window, then come back. Does the list change?
+
+**The rest**
+
+1. **Reputations.** Open a few Midnight factions. Are the notes right? Do **World quests now** match the game's map?
+   Click one: does the arrow point there? Is there a pause when you open the first one?
+2. Turn in a quest that gives reputation. Does it show under **Raised so far by**?
+3. **Professions, Missing recipes.** Does every recipe say something? Open each profession's window, and check the rest fill in.
+4. **Professions, Skills.** Open a character's profession. Are the expansions they haven't learned right?
+
 ## New in 0.3.0
 
 **Recipe categories.** Open a profession's window once, then open an expansion on the **Professions** page. Do the

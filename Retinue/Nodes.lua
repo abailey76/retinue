@@ -1,4 +1,4 @@
--- Nodes: remembers where you gathered herbs and ore, and shows those places on the world map
+-- Nodes: remembers where you gathered herbs and ore, and where you fished, and shows those places on the world map
 -- and on a map of each zone in Retinue's own window.
 --
 -- A node is noticed by what you loot: something in the world, not a creature, that gives herbs
@@ -10,6 +10,7 @@ local _, ns = ...
 
 local TRADE_GOODS = 7                             -- the game's item class, and two of its subclasses
 local KINDS = { [9] = "herb", [7] = "ore" }
+local EDGES = { herb = { 0.2, 0.7, 0.3 }, ore = { 0.9, 0.5, 0.15 }, fish = { 0.3, 0.6, 0.95 } }
 local SIZE = 16
 local LEVEL = 1900                                -- just under the game's own pins
 
@@ -35,26 +36,31 @@ local function gathered()
 	return guid, kind, item
 end
 
-local function record()
-	if not ns.me or IsFishingLoot() then return end
-	local guid, kind, item = gathered()
-	if not guid or looted[guid] then return end
+-- Remembers where you're standing. Returns false where the game gives no position, as in a dungeon.
+function ns.AddNode(kind, name, item)
 	local map = C_Map.GetBestMapForUnit("player")
 	local spot = map and C_Map.GetPlayerMapPosition(map, "player")
-	if not spot or ns.IsSecret(spot.x) then return end   -- in a dungeon
-	looted[guid] = true
-	local name = cast and GetTime() - castAt < 15 and cast or select(2, ns.ItemLabel(item))
+	if not spot or ns.IsSecret(spot.x) then return false end
 	local node = { map = map, x = spot.x, y = spot.y }
 	local nodes = ns.db.nodes[map] or {}
 	ns.db.nodes[map] = nodes
 	for _, other in ipairs(nodes) do
 		if other.kind == kind and ns.SamePlace({ map = map, x = other.x, y = other.y }, node) then
 			other.name, other.item, other.count, other.last = name, item, other.count + 1, GetServerTime()
-			return ns.Touch()
+			ns.Touch()
+			return true
 		end
 	end
 	nodes[#nodes + 1] = { x = spot.x, y = spot.y, kind = kind, name = name, item = item, count = 1, last = GetServerTime() }
 	ns.Touch()
+	return true
+end
+
+local function record()
+	if not ns.me or IsFishingLoot() then return end
+	local guid, kind, item = gathered()
+	if not guid or looted[guid] then return end
+	if ns.AddNode(kind, cast and GetTime() - castAt < 15 and cast or select(2, ns.ItemLabel(item)), item) then looted[guid] = true end
 end
 ns.On("LOOT_READY", ns.Guard("nodes", record))
 ns.On("LOOT_OPENED", ns.Guard("nodes", record))   -- in case the loot wasn't there yet
@@ -77,7 +83,7 @@ local function showTip(icon)
 	GameTooltip:SetOwner(icon, "ANCHOR_RIGHT")
 	GameTooltip:AddLine(node.name)
 	GameTooltip:AddLine((select(1, ns.ItemLabel(node.item))))
-	GameTooltip:AddLine(("Gathered %d time%s, last %s"):format(node.count, node.count == 1 and "" or "s", ns.Ago(node.last):lower()), 0.79, 0.83, 0.85)
+	GameTooltip:AddLine(("%s %d time%s, last %s"):format(node.kind == "fish" and "Fished" or "Gathered", node.count, node.count == 1 and "" or "s", ns.Ago(node.last):lower()), 0.79, 0.83, 0.85)
 	if icon.map then
 		GameTooltip:AddLine(("%.1f, %.1f"):format(node.x * 100, node.y * 100), 0.79, 0.83, 0.85)
 		GameTooltip:AddLine("Click to point the arrow here", 0.5, 0.56, 0.61)
@@ -104,7 +110,7 @@ end
 local function dress(icon, node)
 	icon.node = node
 	icon.picture:SetTexture(C_Item.GetItemIconByID(node.item))
-	if node.kind == "herb" then icon.edge:SetColorTexture(0.2, 0.7, 0.3) else icon.edge:SetColorTexture(0.9, 0.5, 0.15) end
+	icon.edge:SetColorTexture(unpack(EDGES[node.kind]))
 	icon:Show()
 end
 
@@ -221,7 +227,7 @@ local function prepare(canvas)
 	canvas.top:SetFrameLevel(canvas.art:GetFrameLevel() + 5)
 	canvas.info = ui.label(canvas)
 	canvas.info:SetPoint("TOPLEFT", 10, -4)
-	canvas.info:SetWidth(500)
+	canvas.info:SetWidth(620)
 	canvas.note = ui.label(canvas, "GameFontDisable", "CENTER")
 	canvas.note:SetPoint("BOTTOM", 0, 20)
 	canvas.note:SetWidth(500)
@@ -244,7 +250,7 @@ function ns.DrawNodeMap(canvas, map)
 		canvas.map = map
 		drawArt(canvas, map)
 	end
-	local nodes, count = ns.db.nodes[map] or {}, { herb = 0, ore = 0 }
+	local nodes, count = ns.db.nodes[map] or {}, { herb = 0, ore = 0, fish = 0 }
 	local width, height = canvas.view:GetWidth(), canvas.view:GetHeight()
 	for i, node in ipairs(nodes) do
 		count[node.kind] = count[node.kind] + 1
@@ -264,5 +270,5 @@ function ns.DrawNodeMap(canvas, map)
 	end
 	for i = #nodes + 1, #pageIcons do pageIcons[i]:Hide() end
 	canvas.forget:SetShown(nodes[1] ~= nil)
-	canvas.info:SetText(("|cff33b34cHerbs|r %d     |cffe68026Ore|r %d     |cff7f909bPoint at one for details, or click it to point the arrow at it|r"):format(count.herb, count.ore))
+	canvas.info:SetText(("|cff33b34cHerbs|r %d     |cffe68026Ore|r %d     |cff4d99f2Fishing|r %d     |cff7f909bPoint at one for details, or click it to point the arrow at it|r"):format(count.herb, count.ore, count.fish))
 end

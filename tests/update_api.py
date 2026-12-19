@@ -27,7 +27,7 @@ def names_used():
         names |= set(re.findall(r'"([A-Za-z]\w+)"', code))   # events, templates, hooked functions
         code = re.sub(r'"(?:\\.|[^"\\])*"', '""', code)
         methods |= set(re.findall(r":(\w+)\(", code))
-        names |= set(re.findall(r"(?<![\w.:])((?:C_\w+|Enum|MenuUtil|ScrollUtil|TooltipDataProcessor|UiMapPoint|TooltipUtil)(?:\.\w+)+)", code))
+        names |= set(re.findall(r"(?<![\w.:])((?:C_\w+|Enum|MenuUtil|ScrollUtil|TooltipDataProcessor|UiMapPoint|TooltipUtil|Settings)(?:\.\w+)+)", code))
         names |= set(re.findall(r"(?<![\w.:])([A-Za-z_]\w*)", code))
     return names - LUA, methods
 
@@ -48,6 +48,7 @@ def main(root):
         if file.suffix == ".lua":
             text = file.read_text(encoding="utf-8", errors="ignore")
             known |= set(re.findall(r"^(\w+)\s*=", text, re.M))
+            known |= set(re.findall(r"^\t*(Settings\.\w+) = ", text, re.M))
             known |= set(re.findall(r"^function ([\w.]+)\(", text, re.M))
             widget |= set(re.findall(r"^function \w+:(\w+)\(", text, re.M))
             widget |= set(re.findall(r"\bGameTooltip:(\w+)\(", text))   # some are generated, not declared

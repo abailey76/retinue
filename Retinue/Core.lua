@@ -35,11 +35,13 @@ local DEFAULTS = {
 	-- Helpers. Those that act for you start off.
 	autoSell = false,
 	autoRepair = "off",         -- "off", "own" or "guild" (guild bank first)
+	fishSound = true,           -- louder splash while fishing
+	fastLoot = true,            -- only speeds up the game's own Auto Loot
 	mailRecipients = true,
 	knownItems = true,
 	tooltipPosition = "game",   -- "game", "world" or "all" (at the mouse)
 	waypoints = true,
-	mapNodes = "all",           -- "all", "herb", "ore" or "off"
+	mapNodes = "all",           -- "all", "herb", "ore", "fish" or "off"
 	unitTooltips = true,        -- class colours and details for players and creatures
 	arrowX = 0, arrowY = 200,   -- from the middle of the screen
 }
@@ -167,7 +169,7 @@ local function openDatabase()
 	local db = RetinueDB or {}
 	RetinueDB = db
 	db.version = 1
-	for _, key in ipairs({ "options", "chars", "banks", "items", "recipes", "catalog", "currencies", "factions", "waypoints", "nodes", "repDays", "trees", "sources", "shopping" }) do
+	for _, key in ipairs({ "options", "chars", "banks", "items", "recipes", "catalog", "currencies", "factions", "waypoints", "nodes", "repDays", "trees", "sources", "shopping", "unlearned", "repFrom", "fishing" }) do
 		db[key] = db[key] or {}
 	end
 	for key, value in pairs(DEFAULTS) do
@@ -180,6 +182,7 @@ local function openDatabase()
 		end
 		char.quests = nil   -- recorded up to 0.2.2
 	end
+	db.light, db.options.autoLight = nil, nil   -- brightness by place, in one test build
 	ns.db, ns.options = db, db.options
 end
 

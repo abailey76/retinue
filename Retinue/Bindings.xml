@@ -2,4 +2,5 @@
 	<Binding name="RETINUE_TOGGLE" header="RETINUE" category="ADDONS">
 		Retinue_OnCompartmentClick()
 	</Binding>
+	<Binding name="CLICK RetinueFishButton:LeftButton" category="ADDONS" />
 </Bindings>

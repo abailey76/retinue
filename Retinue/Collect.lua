@@ -494,7 +494,10 @@ local function addGain(days, id, old, rep)
 	local today = ns.Today()
 	days[today] = days[today] or {}
 	days[today][id] = (days[today][id] or 0) + gain
+	return gain
 end
+
+local repsSeen = false   -- the first look after logging in finds gains from elsewhere, so their place isn't known
 
 local function dropOldDays(days)
 	for day in pairs(days) do
@@ -516,18 +519,21 @@ ns.Collector("reputations", { "UPDATE_FACTION", "MAJOR_FACTION_RENOWN_LEVEL_CHAN
 					rank = f.reaction, cur = f.currentStanding - low, max = f.nextReactionThreshold - low,
 					kind = "rep", total = f.currentStanding,
 				})
+				local gain
 				found[id] = rep
 				db.factions[id] = { name = f.name, wide = f.isAccountWide or nil, group = group, order = order }
 				if f.isAccountWide then   -- counted once, whoever earned it
-					addGain(db.repDays, id, known, rep)
+					gain = addGain(db.repDays, id, known, rep)
 					db.factions[id].total, db.factions[id].kind = rep.total, rep.kind
 				else
-					addGain(me.repDays, id, me.reps[id], rep)
+					gain = addGain(me.repDays, id, me.reps[id], rep)
 				end
+				if repsSeen and gain and gain > 0 then ns.NoteRepGain(id, gain) end
 			end
 		end
 	end
 	me.reps = keepHidden(me.reps, found, collapsed)
+	repsSeen = repsSeen or next(found) ~= nil
 	dropOldDays(me.repDays)
 	dropOldDays(db.repDays)
 end)
@@ -550,7 +556,7 @@ ns.Collector("professions", { "SKILL_LINES_CHANGED" }, { login = true }, functio
 	local found = {}
 	eachProfession(function(name, icon, rank, max, _, primary)
 		local old = me.profs[name] or {}
-		found[name] = { rank = rank, max = max, icon = icon, primary = primary or nil, tiers = old.tiers, scanned = old.scanned }
+		found[name] = { rank = rank, max = max, icon = icon, primary = primary or nil, tiers = old.tiers, missing = old.missing, scanned = old.scanned }
 	end)
 	if not next(found) then return end   -- more likely not loaded yet than all unlearned
 	me.profs = found
@@ -583,11 +589,11 @@ local function materials(schematic)
 end
 
 -- The game's note on where a recipe comes from, as plain lines. Prices carry small pictures of coins.
-local asked = {}   -- once each session is enough
+local asked, read = {}, {}   -- once each session is enough
 local COINS = { GOLD = "g ", SILVER = "s ", COPPER = "c " }
 local function sourceOf(id)
 	local text = C_TradeSkillUI.GetRecipeSourceText(id)
-	if not text then return nil end
+	if not text then return "" end   -- asked, and the game doesn't say
 	text = text:gsub("|T(.-)|t", function(path) return COINS[path:upper():match("UI%-(%u+)ICON")] or "" end)
 	text = text:gsub("|A.-|a", ""):gsub("|H.-|h(.-)|h", "%1"):gsub("|n", "\n"):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|cn[^:]*:", ""):gsub("|r", "")
 	local lines = {}
@@ -597,7 +603,15 @@ local function sourceOf(id)
 	end
 	text = table.concat(lines, "\n")
 	if #text > 300 then text = text:sub(1, 300):gsub("[\192-\255][\128-\191]*$", "") end   -- not cut in the middle of a letter
-	return text ~= "" and text or nil
+	return text
+end
+
+-- For a recipe not looked at since Retinue began keeping this. The game may answer without its window.
+function ns.AskSource(id)
+	if ns.db.sources[id] or asked[id] then return end
+	asked[id] = true
+	local text = sourceOf(id)
+	if text ~= "" then ns.db.sources[id] = text end
 end
 
 -- list: { { id =, name =, item =, tier = expansion, cat = category, order = its place, mats =, cooldown = seconds or nil }, ... }
@@ -614,6 +628,16 @@ local function saveRecipes(me, db, profession, list)
 	me.profs[profession].scanned = GetServerTime()
 end
 
+local function tierOf(id)
+	local line = C_TradeSkillUI.GetProfessionInfoByRecipeID(id)
+	return line and line.expansionName ~= "" and line.expansionName or nil
+end
+
+local function categoryOf(info)
+	local category = info.categoryID and C_TradeSkillUI.GetCategoryInfo(info.categoryID)
+	if category then return category.name, category.uiOrder end
+end
+
 ns.Collector("recipes", { "TRADE_SKILL_LIST_UPDATE", "NEW_RECIPE_LEARNED", "TRADE_SKILL_ITEM_CRAFTED_RESULT" }, {}, function(me, db)
 	if not C_TradeSkillUI.IsTradeSkillReady() or C_TradeSkillUI.IsTradeSkillLinked()
 		or C_TradeSkillUI.IsTradeSkillGuild() or C_TradeSkillUI.IsNPCCrafting() then return end
@@ -626,9 +650,10 @@ ns.Collector("recipes", { "TRADE_SKILL_LIST_UPDATE", "NEW_RECIPE_LEARNED", "TRAD
 	local list, all, todo = {}, {}, { first = {}, skill = {} }
 	for _, id in ipairs(C_TradeSkillUI.GetAllRecipeIDs()) do
 		local info = C_TradeSkillUI.GetRecipeInfo(id)
-		if info and not info.isDummyRecipe and not asked[id] then
-			asked[id] = true
-			db.sources[id] = sourceOf(id) or db.sources[id]
+		if info and not info.isDummyRecipe and not read[id] then
+			read[id] = true
+			local text = sourceOf(id)
+			if text ~= "" or not db.sources[id] then db.sources[id] = text end
 		end
 		if info and info.learned then
 			if info.firstCraft then todo.first[id] = true end
@@ -641,18 +666,19 @@ ns.Collector("recipes", { "TRADE_SKILL_LIST_UPDATE", "NEW_RECIPE_LEARNED", "TRAD
 				local schematic = C_TradeSkillUI.GetRecipeSchematic(id, false)
 				if schematic then item, mats = item or schematic.outputItemID, mats or materials(schematic) end
 			end
-			if not tier then
-				local line = C_TradeSkillUI.GetProfessionInfoByRecipeID(id)
-				tier = line and line.expansionName ~= "" and line.expansionName or nil
-			end
+			tier = tier or tierOf(id)
 			local cat, order = old.cat, old.order
-			if not cat and info.categoryID then
-				local category = C_TradeSkillUI.GetCategoryInfo(info.categoryID)
-				if category then cat, order = category.name, category.uiOrder end
-			end
+			if not cat then cat, order = categoryOf(info) end
+			db.unlearned[id] = nil
 			list[#list + 1] = { id = id, name = info.name, item = item, tier = tier, mats = mats, cat = cat, order = order, cooldown = C_TradeSkillUI.GetRecipeCooldown(id) }
 		end
-		if info and not info.isDummyRecipe then all[#all + 1] = id end
+		if info and not info.isDummyRecipe then
+			all[#all + 1] = id
+			-- Enough about a recipe nobody knows to list it under its expansion.
+			if not info.learned and not db.recipes[id] and not db.unlearned[id] then
+				db.unlearned[id] = { name = info.name, tier = tierOf(id), cat = (categoryOf(info)) }
+			end
+		end
 	end
 	if #all == 0 then return end
 	saveRecipes(me, db, profession, list)
@@ -660,7 +686,7 @@ ns.Collector("recipes", { "TRADE_SKILL_LIST_UPDATE", "NEW_RECIPE_LEARNED", "TRAD
 	me.todo[profession] = todo
 	db.catalog[profession] = all   -- lets the Missing view list recipes nobody knows yet
 
-	local tiers = {}
+	local tiers, missing = {}, {}
 	for _, child in ipairs(C_TradeSkillUI.GetChildProfessionInfos() or {}) do
 		if (child.maxSkillLevel or 0) > 0 then
 			tiers[#tiers + 1] = { name = child.expansionName or child.professionName, rank = child.skillLevel, max = child.maxSkillLevel, line = child.professionID }
@@ -670,9 +696,11 @@ ns.Collector("recipes", { "TRADE_SKILL_LIST_UPDATE", "NEW_RECIPE_LEARNED", "TRAD
 				me.concentration[profession] = { currency = currency }
 				ns.Mark("currencies")
 			end
+		elseif child.expansionName and child.expansionName ~= "" then
+			missing[#missing + 1] = child.expansionName
 		end
 	end
-	me.profs[profession].tiers = tiers
+	me.profs[profession].tiers, me.profs[profession].missing = tiers, missing
 	ns.Mark("knowledge")
 end)
 
