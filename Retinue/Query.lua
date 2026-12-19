@@ -40,6 +40,11 @@ function ns.Ago(when)
 	return "Just now"
 end
 
+-- A number for the current day, which changes at the daily reset instead of midnight.
+function ns.Today()
+	return math.floor((GetServerTime() + C_DateAndTime.GetSecondsUntilDailyReset()) / 86400)
+end
+
 -- Time until something, highlighted when it's close if that's worth a warning.
 function ns.Left(when, warn)
 	local left = when - GetServerTime()
@@ -143,32 +148,54 @@ local STORE_ORDER = { "gear", "bags", "bank", "mail", "auctions" }
 
 local function storeName(key) return STORE_NAMES[key] or key:gsub("^tab", "Tab ") end
 
+-- How many of an item one owner has, and where, such as "Bags 20, Bank 5".
+local function holding(owner, id, skipWorn)
+	local count, places = 0, {}
+	local function look(key)
+		local store = owner.store and owner.store[key]
+		local n = store and store.items and store.items[id]
+		if n then
+			count = count + n
+			places[#places + 1] = storeName(key) .. " " .. n
+		end
+	end
+	if owner.class then
+		for _, key in ipairs(STORE_ORDER) do
+			if key ~= "gear" or not skipWorn then look(key) end
+		end
+	else
+		for key in pairs(owner.store or {}) do look(key) end
+		table.sort(places)
+	end
+	return count, table.concat(places, ", ")
+end
+
 -- How many of an item each owner has, and where: total, { { owner, count, places }, ... }
-function ns.CountItem(id)
+function ns.CountItem(id, skipWorn)
 	local total, holders = 0, {}
 	for _, owner in ipairs(ns.Owners()) do
-		local count, places = 0, {}
-		local function look(key)
-			local store = owner.store and owner.store[key]
-			local n = store and store.items and store.items[id]
-			if n then
-				count = count + n
-				places[#places + 1] = storeName(key) .. " " .. n
-			end
-		end
-		if owner.class then
-			for _, key in ipairs(STORE_ORDER) do look(key) end
-		else
-			for key in pairs(owner.store) do look(key) end
-			table.sort(places)
-		end
+		local count, places = holding(owner, id, skipWorn)
 		if count > 0 then
 			total = total + count
-			holders[#holders + 1] = { owner = owner, count = count, places = table.concat(places, ", ") }
+			holders[#holders + 1] = { owner = owner, count = count, places = places }
 		end
 	end
 	table.sort(holders, function(a, b) return a.count > b.count end)
 	return total, holders
+end
+
+-- What one owner has, container by container: { { name, order, items }, ... }. Worn gear has a page
+-- of its own.
+local CONTAINER_ORDER = { bags = 1, bank = 2, mail = 3, auctions = 4 }
+function ns.Containers(owner)
+	local list = {}
+	for key, store in pairs(owner.store or {}) do
+		if key ~= "gear" and next(store.items or {}) then
+			local order = CONTAINER_ORDER[key] or 10 + (tonumber(key:match("%d+")) or 0)   -- guild bank tabs
+			list[#list + 1] = { name = storeName(key), order = order, items = store.items }
+		end
+	end
+	return list
 end
 
 -- Every item id anyone holds.
@@ -180,6 +207,22 @@ ns.AllItems = ns.Cached(function()
 		end
 	end
 	return ids
+end)
+
+-- Everything in scope added together, once: item -> count. Pages that look at every recipe need it.
+local totals = ns.Cached(function()
+	local sum = {}
+	local function add(store)
+		for id, n in pairs(store and store.items or {}) do sum[id] = (sum[id] or 0) + n end
+	end
+	for _, owner in ipairs(ns.Owners()) do
+		if owner.class then
+			for _, key in ipairs(STORE_ORDER) do add(owner.store and owner.store[key]) end
+		else
+			for _, store in pairs(owner.store or {}) do add(store) end
+		end
+	end
+	return sum
 end)
 
 ---------------------------------------------------------------------------------------------
@@ -203,7 +246,7 @@ function ns.Materials(id)
 	for _, m in pairs(recipe and recipe.mats or {}) do
 		if m[1] then
 			local owned = 0
-			for _, item in ipairs(m) do owned = owned + ns.CountItem(item) end
+			for _, item in ipairs(m) do owned = owned + (totals()[item] or 0) end
 			local name = C_Item.GetItemNameByID(m[1]) or m.name
 			list[#list + 1] = { name = name or ("Item " .. m[1]), needed = m.n, owned = owned, item = m[1] }
 			if m.n > 0 then times = math.min(times or math.huge, math.floor(owned / m.n)) end
@@ -214,6 +257,56 @@ function ns.Materials(id)
 		end
 	end
 	return list, times or 0
+end
+
+-- The shopping list: how often each recipe is wanted, and all their materials added together.
+-- Returns { recipes = { { id, times }, ... }, materials = { { name, item, ids, needed, owned, missing }, ... }, byItem }
+local shopping = ns.Cached(function()
+	local out, index = { recipes = {}, materials = {}, byItem = {} }, {}
+	for id, times in pairs(ns.db.shopping) do
+		out.recipes[#out.recipes + 1] = { id = id, times = times }
+		for _, m in pairs(ns.db.recipes[id] and ns.db.recipes[id].mats or {}) do
+			local key = m[1] or "currency" .. (m.currency or 0)
+			local entry = index[key]
+			if not entry then
+				entry = { item = m[1], ids = m, currency = m.currency, needed = 0 }
+				index[key] = entry
+				out.materials[#out.materials + 1] = entry
+			end
+			entry.needed = entry.needed + m.n * times
+		end
+	end
+	for _, entry in ipairs(out.materials) do
+		if entry.item then
+			entry.owned = 0
+			entry.name = C_Item.GetItemNameByID(entry.item) or entry.ids.name or ("Item " .. entry.item)
+			for _, item in ipairs(entry.ids) do
+				entry.owned = entry.owned + (totals()[item] or 0)
+				out.byItem[item] = entry
+			end
+			entry.missing = math.max(0, entry.needed - entry.owned)
+		else
+			local info = C_CurrencyInfo.GetCurrencyInfo(entry.currency)
+			entry.name = info and info.name or ("Currency " .. entry.currency)
+		end
+	end
+	return out
+end)
+function ns.Shopping() return shopping() end
+
+function ns.SetShopping(id, times)
+	times = math.floor(tonumber(times) or 0)
+	ns.db.shopping[id] = times > 0 and math.min(times, 9999) or nil
+	ns.Touch()
+end
+
+-- Knowledge to spend in the newest expansion of a profession. Points left over from older ones don't matter much.
+function ns.Knowledge(skill)
+	local newest
+	for _, tier in pairs(skill.tiers or {}) do
+		if tier.line and (not newest or tier.line > newest.line) then newest = tier end
+	end
+	return newest and newest.points or 0
 end
 
 -- Two indexes, because every item tooltip needs the first and only recipes need the second,
@@ -328,7 +421,7 @@ end)
 
 function ns.PrintAlerts(always)
 	local now, soon = GetServerTime(), ns.options.mailDays * 86400
-	local mail, vault, ready = {}, {}, 0
+	local mail, vault, knowledge, ready = {}, {}, {}, 0
 	for _, char in ipairs(ns.Characters()) do
 		local first
 		for _, m in ipairs(char.mail or {}) do
@@ -339,12 +432,21 @@ function ns.PrintAlerts(always)
 		if first then mail[#mail + 1] = ns.Name(char) .. " (" .. ns.Left(first, true) .. ")" end
 		local weekly = ns.Weekly(char)
 		if weekly and weekly.claim then vault[#vault + 1] = char end
+		for name, skill in pairs(char.profs or {}) do
+			local points = ns.Knowledge(skill)
+			if points > 0 then knowledge[#knowledge + 1] = ("%s (%s %d)"):format(ns.Name(char), name, points) end
+		end
 		for _, when in pairs(char.cooldowns or {}) do
 			if when <= now and char ~= ns.me then ready = ready + 1 end
 		end
 	end
 	if #mail > 0 then ns.Print("Mail running out: " .. table.concat(mail, ", ")) end
 	if #vault > 0 then ns.Print("Great Vault waiting: " .. ns.NameList(vault, 8)) end
+	if #knowledge > 0 then
+		table.sort(knowledge)
+		local more = #knowledge - 6
+		ns.Print("Profession knowledge to spend: " .. table.concat(knowledge, ", ", 1, math.min(#knowledge, 6)) .. (more > 0 and (" and %d more"):format(more) or ""))
+	end
 	if ready > 0 then ns.Print(("%d crafting cooldown%s ready on other characters."):format(ready, ready == 1 and "" or "s")) end
-	if always and #mail + #vault + ready == 0 then ns.Print("Nothing needs your attention.") end
+	if always and #mail + #vault + #knowledge + ready == 0 then ns.Print("Nothing needs your attention.") end
 end

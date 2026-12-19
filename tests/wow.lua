@@ -34,6 +34,16 @@ end
 
 function Widget:CreateTexture(_, layer) local t = newWidget("Texture", self) t.layer = layer or "ARTWORK" return t end
 function Widget:CreateFontString(_, layer, font) local t = newWidget("FontString", self, font) t.layer = layer return t end
+function Widget:CreateLine(_, layer) local t = newWidget("Line", self) t.layer = layer or "ARTWORK" return t end
+function Widget:SetStartPoint(point, rel, x, y) assert(type(rel) == "table") self.from = rel end
+function Widget:SetEndPoint(point, rel, x, y) assert(type(rel) == "table") self.to = rel end
+function Widget:SetDesaturated(v) self.grey = v end
+function Widget:SetMask(file) self.mask = file end
+function Widget:SetTexCoord() if self.mask then error("Texture:SetTexCoord(): Cannot set tex coords when texture has mask.", 2) end end
+function Widget:AppendInfo(getter, id, rank)
+	self.lines = self.lines or {}
+	table.insert(self.lines, { getter .. " " .. id .. (rank and " rank " .. rank or "") })
+end
 function Widget:SetPoint(point, a, b, c, d)
 	local rel, relPoint, x, y = nil, point, 0, 0
 	if type(a) == "number" then x, y = a, b
@@ -50,7 +60,11 @@ function Widget:SetSize(w, h) self.width, self.height = w, h end
 function Widget:SetWidth(w) self.width = w end
 function Widget:SetHeight(h) self.height = h end
 function Widget:GetWidth() return self.width or 140 end
+function Widget:GetHeight() return self.height or 26 end
+function Widget:SetScale(s) self.scale = s end
 function Widget:GetCenter() return 0, 0 end
+function Widget:SetClipsChildren(v) self.clips = v end
+function Widget:GetFrameLevel() return self.level or 1 end
 function Widget:GetEffectiveScale() return 1 end
 function Widget:SetShown(v) if v then self:Show() else self:Hide() end end
 function Widget:Show() self.shown = true end
@@ -117,9 +131,9 @@ function Widget:SetStatusBarColor(r, g, b) self.bar = { r, g, b } end
 ---------------------------------------------------------------------------------------------
 -- The game, as this simulated character sees it
 
-local Enum = { UIMapType = { Zone = 3 }, PlayerInteractionType = { Banker = 8, GuildBanker = 10, MailInfo = 17, Auctioneer = 21, CharacterBanker = 67, AccountBanker = 68 },
+local Enum = { LootSlotType = { Item = 1, Money = 2 }, UIMapType = { Zone = 3 }, PlayerInteractionType = { Banker = 8, GuildBanker = 10, MailInfo = 17, Auctioneer = 21, CharacterBanker = 67, AccountBanker = 68 },
 	BankType = { Character = 0, Guild = 1, Account = 2 }, ItemClass = { Recipe = 9 }, TooltipDataType = { Item = 0, Unit = 2 }, TooltipDataLineType = { UnitName = 2, UnitLevel = 47 },
-	AuctionStatus = { Active = 0, Sold = 1 }, WeeklyRewardChestThresholdType = { Activities = 1, RankedPvP = 2, Raid = 3, World = 6 } }
+	TradeskillRelativeDifficulty = { Optimal = 0, Medium = 1, Easy = 2, Trivial = 3 }, TraitNodeType = { Single = 0, Tiered = 1, Selection = 2, SubTreeSelection = 3 }, TraitNodeEntryType = { SpendSquare = 1, SpendCircle = 2 }, AuctionStatus = { Active = 0, Sold = 1 }, WeeklyRewardChestThresholdType = { Activities = 1, RankedPvP = 2, Raid = 3, World = 6 } }
 Enum.BagIndex = {}
 for i = 1, 9 do Enum.BagIndex["CharacterBankTab_" .. i], Enum.BagIndex["AccountBankTab_" .. i] = 5 + i, 14 + i end
 
@@ -176,7 +190,12 @@ local api = {
 		W.env.C_Timer.After(delay, again)
 	end,
 	date = function() return "Fri Dec 18 12:00:00 2026" end,
-	["C_Timer.After"] = function(delay, fn) W.timers[#W.timers + 1] = { at = W.now + delay, fn = fn } end,
+	["C_Timer.After"] = function(delay, fn)
+		if W.gameFunctions[fn] then   -- the real one refuses the game's own functions
+			error("bad argument #2 to '?' (Usage: C_Timer.After(seconds, callback))", 2)
+		end
+		W.timers[#W.timers + 1] = { at = W.now + delay, fn = fn }
+	end,
 	InCombatLockdown = function() return world.combat or false end,
 	GetBuildInfo = function() return "x", "y", "z", 120107 end,
 	["C_AddOns.GetAddOnMetadata"] = function() return "test" end,
@@ -198,6 +217,23 @@ local api = {
 	["C_ClassTalents.GetActiveConfigID"] = function() return 900 end,
 	["C_ClassTalents.GetLastSelectedSavedConfigID"] = function(spec) return spec == 62 and 901 or nil end,
 	["C_ClassTalents.GetActiveHeroTalentSpec"] = function() return 39 end,
+	["C_ClassTalents.GetTraitTreeForSpec"] = function() return 5 end,
+	["C_Traits.GetTreeNodes"] = function() local ids = {} for id in pairs(world.talents) do ids[#ids + 1] = id end table.sort(ids) return ids end,
+	["C_Traits.GetTreeCurrencyInfo"] = function() return { { traitCurrencyID = 11 }, { traitCurrencyID = 12 } } end,
+	["C_Traits.GetNodeCost"] = function(_, id) local c = world.talents[id].cost return c and { { ID = c, amount = 1 } } or {} end,
+	["C_Traits.GetNodeInfo"] = function(_, id)
+		local t = world.talents[id]
+		local entries, edges = {}, {}
+		for i = 1, t.entries or 1 do entries[i] = id * 10 + i end
+		for _, to in ipairs(t.to or {}) do edges[#edges + 1] = { targetNode = to } end
+		return { ID = id, posX = t.x, posY = t.y, isVisible = not t.hidden, type = t.type or 0, maxRanks = t.max or 1, totalMaxRanks = t.total or t.max or 1,
+			entryIDs = entries, visibleEdges = edges, activeRank = t.rank or 0, currentRank = t.rank or 0, subTreeID = t.sub,
+			activeEntry = (t.rank or 0) > 0 and { entryID = id * 10 + (t.pick or 1), rank = t.rank } or nil }
+	end,
+	["C_Traits.GetEntryInfo"] = function(_, id) local t = world.talents[math.floor(id / 10)] return { definitionID = id, type = t.round and 2 or 1, maxRanks = t.max or 1 } end,
+	["C_Traits.GetDefinitionInfo"] = function(id) return { spellID = id + 500000, overrideName = id % 10 == 2 and "Other " .. math.floor(id / 10) or nil } end,
+	["C_Spell.GetSpellTexture"] = function(id) return 1000 + id % 977, 1000 + id % 977 end,
+	["C_TooltipInfo.GetTraitEntry"] = function(id) if id == world.noTip then return nil end return { lines = { {} } } end,
 	["C_Traits.GetSubTreeInfo"] = function() return { name = "Sunfury" } end,
 	["C_Traits.GetConfigInfo"] = function(id) return { ID = id, name = world.loadouts[id].name } end,
 	["C_Traits.GenerateImportString"] = function(id) return world.loadouts[id].code end,
@@ -205,7 +241,7 @@ local api = {
 	["C_Item.GetItemInfoInstant"] = function(what)
 		local id = itemId(what)
 		local item = world.items[id]
-		if item then return id, item.type or "x", item.subType or "y", item.slot or "", 134400, item.class or 0, 0 end
+		if item then return id, item.type or "x", item.subType or "y", item.slot or "", 134400, item.class or 0, item.subclass or 0 end
 	end,
 	["C_Item.GetItemNameByID"] = function(id) return not world.uncached and world.items[id] and world.items[id].name or nil end,
 	["C_Item.GetItemQualityByID"] = function(id) return world.items[id] and world.items[id].quality end,
@@ -296,6 +332,9 @@ local api = {
 	["UiMapPoint.CreateFromCoordinates"] = function(map, x, y) return { uiMapID = map, position = { x = x, y = y } } end,
 	["C_Map.GetBestMapForUnit"] = function(u) return u ~= "player" and world.units[u].map or world.map end,
 	["C_Map.GetMapInfo"] = function(id) for _, m in ipairs(world.maps) do if m.mapID == id then return m end end end,
+	["C_Map.GetMapArtLayers"] = function() return { { layerWidth = 1002, layerHeight = 668, tileWidth = 256, tileHeight = 256 } } end,
+	["C_Map.GetMapArtLayerTextures"] = function() return world.art or { 101, 102, 103, 104, 105, 106 } end,
+	["C_MapExplorationInfo.GetExploredMapTextures"] = function() return { { textureWidth = 300, textureHeight = 128, offsetX = 100, offsetY = 50, fileDataIDs = { 201, 202 } } } end,
 	["C_Map.GetMapChildrenInfo"] = function() return world.maps end,
 	["C_Map.GetWorldPosFromMapPos"] = function(id, p)
 		if id == 3 then return 1, { x = 0, y = 0 } end
@@ -320,6 +359,12 @@ local api = {
 	["C_TransmogCollection.GetAllAppearanceSources"] = function(look) return world.sources[look] end,
 	["C_TransmogCollection.AccountCanCollectSource"] = function(source) return true, source ~= 99 end,
 	["C_TransmogCollection.PlayerCanCollectSource"] = function(source) return true, source ~= 12 end,
+
+	-- Gathering: world.loot is a list of { source guid, item id or "money" }
+	GetNumLootItems = function() return #world.loot end, GetLootSourceInfo = function(i) return world.loot[i][1], 1 end,
+	GetLootSlotType = function(i) return world.loot[i][2] == "money" and 2 or 1 end, IsFishingLoot = function() return world.fishing or false end,
+	GetLootSlotLink = function(i) local item = world.loot[i][2] return item ~= "money" and world.link(item) or nil end,
+	["C_Map.GetPlayerMapPosition"] = function() return world.spot end,
 
 	-- Tooltip position
 	GameTooltip_SetDefaultAnchor = function(tip, parent) tip:SetOwner(parent, "ANCHOR_NONE") end,
@@ -347,12 +392,12 @@ local api = {
 	["C_Reputation.GetNumFactions"] = function() return #world.factions end,
 	["C_Reputation.GetFactionDataByIndex"] = function(i)
 		local f = world.factions[i]
-		return { factionID = f.id or 0, name = f.name, reaction = f.reaction or 4, currentReactionThreshold = 3000, nextReactionThreshold = 9000, currentStanding = 3000 + (f.value or 0), isHeader = f.header or false, isCollapsed = f.collapsed or false, isHeaderWithRep = false, isAccountWide = false }
+		return { factionID = f.id or 0, name = f.name, reaction = f.reaction or 4, currentReactionThreshold = 3000, nextReactionThreshold = 9000, currentStanding = 3000 + (f.value or 0), isHeader = f.header or false, isCollapsed = f.collapsed or false, isHeaderWithRep = false, isAccountWide = f.wide or false }
 	end,
 	["C_GossipInfo.GetFriendshipReputation"] = function(id) return id == 2640 and { friendshipFactionID = 2640, reaction = "Good Friend", standing = 9000, reactionThreshold = 8400, nextThreshold = 16800 } or { friendshipFactionID = 0 } end,
-	["C_Reputation.IsMajorFaction"] = function(id) return id == 2600 end,
-	["C_MajorFactions.GetMajorFactionData"] = function() return { renownLevel = 14, renownReputationEarned = 500, renownLevelThreshold = 2500 } end,
-	["C_Reputation.IsFactionParagon"] = function() return false end, ["C_Reputation.GetFactionParagonInfo"] = function() end,
+	["C_Reputation.IsMajorFaction"] = function(id) return id == 2600 end, ["C_DateAndTime.GetSecondsUntilDailyReset"] = function() return 86400 - W.now % 86400 end,
+	["C_MajorFactions.GetMajorFactionData"] = function() return world.renown or { renownLevel = 14, renownReputationEarned = 500, renownLevelThreshold = 2500 } end,
+	["C_Reputation.IsFactionParagon"] = function(id) return world.paragon ~= nil and id == 2700 end, ["C_Reputation.GetFactionParagonInfo"] = function() return world.paragon, 10000, 1, false end,
 
 	-- Professions
 	GetProfessions = function() return 1, nil, nil, 4, 5 end,
@@ -361,13 +406,18 @@ local api = {
 	["C_TradeSkillUI.IsTradeSkillGuild"] = function() return false end, ["C_TradeSkillUI.IsNPCCrafting"] = function() return false end,
 	["C_TradeSkillUI.GetBaseProfessionInfo"] = function() return { professionID = 197, professionName = "Tailoring" } end,
 	["C_TradeSkillUI.GetAllRecipeIDs"] = function() local ids = {} for i, r in ipairs(world.recipes) do ids[i] = r.id end return ids end,
-	["C_TradeSkillUI.GetRecipeInfo"] = function(id) for _, r in ipairs(world.recipes) do if r.id == id then return { recipeID = id, name = r.name, learned = r.learned } end end end,
+	["C_TradeSkillUI.GetRecipeInfo"] = function(id) for _, r in ipairs(world.recipes) do if r.id == id then return { recipeID = id, name = r.name, learned = r.learned, categoryID = r.cat, firstCraft = r.first or false, canSkillUp = r.up ~= nil, relativeDifficulty = r.up or 3 } end end end,
+	["C_TradeSkillUI.GetRecipeSourceText"] = function(id) for _, r in ipairs(world.recipes) do if r.id == id then return r.source end end end,
+	["C_TradeSkillUI.OpenRecipe"] = function(id) world.openedRecipe = id end,
+	["C_ProfSpecs.SkillLineHasSpecialization"] = function(line) return line == 2900 end,
+	["C_ProfSpecs.GetCurrencyInfoForSkillLine"] = function() return { numAvailable = world.knowledge or 0, currencyName = "Knowledge" } end,
+	["C_TradeSkillUI.GetCategoryInfo"] = function(id) return world.categories[id] end,
 	["C_TradeSkillUI.GetRecipeSchematic"] = function(id) for _, r in ipairs(world.recipes) do if r.id == id then return { outputItemID = r.item, reagentSlotSchematics = r.mats } end end end,
 	["C_TradeSkillUI.GetProfessionInfoByRecipeID"] = function(id) for _, r in ipairs(world.recipes) do if r.id == id then return { expansionName = r.tier or "Midnight" } end end end,
 	["C_TradeSkillUI.GetRecipeCooldown"] = function(id) for _, r in ipairs(world.recipes) do if r.id == id then return r.cooldown end end end,
 	["C_TradeSkillUI.GetChildProfessionInfos"] = function() return { { professionID = 2900, expansionName = "Midnight", skillLevel = 80, maxSkillLevel = 100 } } end,
 	["C_TradeSkillUI.GetConcentrationCurrencyID"] = function() return 3000 end,
-	["C_Spell.GetSpellName"] = function(id) for _, r in ipairs(world.recipes) do if r.id == id then return r.name end end end,
+	["C_Spell.GetSpellName"] = function(id) if id > 500000 then return "Talent " .. math.floor((id - 500000) / 10) end for _, r in ipairs(world.recipes) do if r.id == id then return r.name end end end,
 
 	-- Lockouts, weekly
 	RequestRaidInfo = function() W.Fire("UPDATE_INSTANCE_INFO") end, GetNumSavedInstances = function() return #world.locks end,
@@ -383,6 +433,10 @@ local api = {
 	["C_EncodingUtil.CompressString"] = function(v) return v end, ["C_EncodingUtil.DecompressString"] = function(v) return v end,
 	["C_EncodingUtil.EncodeBase64"] = function(v) return W.encode(v) end, ["C_EncodingUtil.DecodeBase64"] = function(v) return W.decode(v) end,
 }
+W.gameFunctions = {}
+for _, value in pairs(api) do
+	if type(value) == "function" then W.gameFunctions[value] = true end
+end
 for i, name in ipairs({ "Hated", "Hostile", "Unfriendly", "Neutral", "Friendly", "Honored", "Revered", "Exalted" }) do api["FACTION_STANDING_LABEL" .. i] = name end
 
 ---------------------------------------------------------------------------------------------
@@ -431,6 +485,13 @@ env.ChatFrame1, env.SendMailNameEditBox, env.MerchantFrame = newWidget("Frame"),
 env.MerchantFrame.page = 1
 env.WorldMapFrame = newWidget("Frame")
 env.WorldMapFrame.shown = false
+world.categories = {}
+world.loot, world.spot = {}, { x = 0.5, y = 0.5 }
+world.canvas = newWidget("Frame")
+world.canvas.width, world.canvas.height, world.canvas.scale = 1000, 600, 0.5
+world.canvas.GetScale = function(self) return self.scale end
+env.WorldMapFrame.GetCanvas = function() return world.canvas end
+env.WorldMapFrame.GetMapID = function() return world.viewing or world.map end
 world.map, world.at, world.facing = 1, { 4500, 4500 }, 0
 world.maps = { { mapID = 9, name = "Azeroth", mapType = 1 }, { mapID = 1, name = "Elwynn Forest", mapType = 3 }, { mapID = 2, name = "Nagrand", mapType = 3 },
 	{ mapID = 3, name = "Nagrand", mapType = 3 }, { mapID = 4, name = "Deep Cave", mapType = 5 } }

@@ -22,14 +22,17 @@ local CHARACTER = {
 	mailWaiting = N,                                            -- letters the game hasn't listed yet
 	auctions = { [ANY] = AUCTION }, bids = { [ANY] = AUCTION },
 	currencies = { [ANY] = N },
-	reps = { [ANY] = { rank = N, label = S, cur = N, max = N, reward = B } },
+	reps = { [ANY] = { rank = N, label = S, cur = N, max = N, reward = B, kind = S, total = N } },
+	repDays = { [ANY] = { [ANY] = N } },                        -- day -> faction -> gained
 	profs = { [ANY] = { rank = N, max = N, icon = N, primary = B, scanned = N,
-		tiers = { [ANY] = { name = S, rank = N, max = N } } } },
+		tiers = { [ANY] = { name = S, rank = N, max = N, line = N, points = N } } } },   -- points: knowledge to spend
 	recipes = { [ANY] = { [ANY] = B } },                        -- profession -> recipe id -> true
+	todo = { [ANY] = { first = { [ANY] = B }, skill = { [ANY] = N } } },   -- first crafts left, and which can raise skill
 	cooldowns = { [ANY] = N },                                  -- recipe id -> when it's ready
 	concentration = { [ANY] = { currency = N, amount = N, max = N, at = N, perSecond = N } },
 	locks = { [ANY] = { name = S, difficulty = S, expires = N, done = N, total = N } },
-	build = { spec = N, specName = S, name = S, code = S, hero = S, patch = N, pvp = { [ANY] = N } },
+	build = { spec = N, specName = S, name = S, code = S, hero = S, patch = N, pvp = { [ANY] = N },
+		heroID = N, picks = { [ANY] = N }, chosen = { [ANY] = N } },   -- talent -> ranks, and which of a choice
 	weekly = { vault = { [ANY] = { [ANY] = { progress = N, threshold = N, level = N } } },
 		claim = B, keyLevel = N, keyName = S, rating = N, resets = N },
 	-- Yours, never shared: group (S), hidden (B). Set on import: from (S).
@@ -38,10 +41,14 @@ local CHARACTER = {
 -- Names for the ids above, so imported records can be read and searched.
 local LOOKUPS = {
 	items = { [ANY] = { name = S, quality = N, link = S } },
-	recipes = { [ANY] = { name = S, prof = S, item = N, tier = S,    -- tier: the expansion it belongs to
+	recipes = { [ANY] = { name = S, prof = S, item = N, tier = S, cat = S, order = N,   -- its expansion and category
 		mats = { [ANY] = { n = N, name = S, currency = N, [ANY] = N } } } },  -- item ids of any quality
+	sources = { [ANY] = S },                                    -- recipe id -> where it's learned
 	currencies = { [ANY] = { name = S, icon = N, group = S, order = N } },
 	factions = { [ANY] = { name = S, wide = B, group = S, order = N } },
+	trees = { [ANY] = { patch = N, nodes = { [ANY] = {          -- spec id -> talent id -> where it sits
+		x = N, y = N, max = N, sub = N, side = N, kind = S, round = B, to = { [ANY] = N },
+		e = { [ANY] = { id = N, spell = N, icon = N, name = S, max = N } } } } } },
 }
 
 -- Fields other code relies on being present. A record or entry missing one is dropped.
@@ -63,6 +70,9 @@ local REQUIRED = {
 	[LOOKUPS.recipes[ANY].mats[ANY]] = { "n" },
 	[LOOKUPS.currencies[ANY]] = { "name" },
 	[LOOKUPS.factions[ANY]] = { "name" },
+	[LOOKUPS.trees[ANY]] = { "nodes" },
+	[LOOKUPS.trees[ANY].nodes[ANY]] = { "x", "y", "max", "to", "e" },
+	[LOOKUPS.trees[ANY].nodes[ANY].e[ANY]] = { "id" },
 }
 
 local MAX_TEXT = 400
@@ -112,7 +122,7 @@ function ns.Export()
 	end
 	for name, schema in pairs(LOOKUPS) do payload.lookups[name] = clean(ns.db[name], schema) end
 	-- Names of things only a hidden character or a bank has would give them away.
-	local used = { items = {}, recipes = {} }
+	local used = { items = {}, recipes = {}, trees = {} }
 	local function use(kind, ids) for id in pairs(ids or {}) do used[kind][id] = true end end
 	for _, char in pairs(payload.chars) do
 		for _, store in pairs(char.store or {}) do use("items", store.items) end
@@ -121,7 +131,9 @@ function ns.Export()
 			for _, a in pairs(char[key] or {}) do used.items[a.id] = true end
 		end
 		for _, book in pairs(char.recipes or {}) do use("recipes", book) end
+		if char.build and char.build.spec then used.trees[char.build.spec] = true end
 	end
+	used.sources = used.recipes
 	for kind, ids in pairs(used) do
 		for id in pairs(payload.lookups[kind]) do
 			if not ids[id] then payload.lookups[kind][id] = nil end

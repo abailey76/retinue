@@ -17,6 +17,52 @@ Retinue is for Retail only. It's safe to run alongside Altoholic, Pawn and RareS
 
 To see errors from any addon, type `/ret errors`. If Retinue won't open, type `/console scriptErrors 1` instead.
 
+## New in 0.3.0
+
+**Recipe categories.** Open a profession's window once, then open an expansion on the **Professions** page. Do the
+categories match the game's, in the same order?
+
+**Recipes.** Open each profession's window once, then choose a list at the top of the **Professions** page.
+
+1. **Missing recipes.** Do the sources match what the game says for a few of them?
+2. **Can make now.** Pick one your character can make with what's in their own bags. Does the count match the game's?
+3. **Worth making.** Do the first crafts match the game's markers? Make one, with the window open. Does it go?
+4. **Knowledge to spend.** Is the number right? Spend a point. Does it drop?
+5. **Shopping list.** Add two recipes that share a material. Is it added up? Make one. Does it come off the list?
+6. **Open in the profession window.** Does it open the right recipe? Are there any errors in `/ret errors` after?
+7. Does the profession window still open without a noticeable pause?
+
+**Talent trees.** Open **Talents** and click your character.
+
+1. Does the tree match the game's talent window: the layout, which talents are lit, ranks and choices?
+2. Point at a few talents, taken and not. Are the name and description right?
+3. Click the import code, copy it and import it in the talent window. Is it the same build?
+4. Change a talent or switch spec. Does the page follow?
+5. Log in to a character of another class, then open the first one's tree. Do its icons and descriptions still show?
+
+**Items**
+
+1. Open **Items**. Is there a heading for each character, with yours first and the banks last?
+2. Open one, then its bags and bank. Do the items and counts match?
+3. Search for something several characters have. Does each of them open to show it?
+
+**Gathering**
+
+1. Pick a herb and mine some ore. Is each listed under **Gathering**, with the right name?
+2. Open the world map. Is there an icon where you gathered? Zoom in and out: does it stay in place?
+3. Click the zone on the **Gathering** page. Does its map look right, with each icon in the same spot as on the
+   world map? Click an icon: does the arrow point there?
+4. Can you still click, zoom and drag the map normally, and click quests under an icon?
+5. Gather the same node again later. Does the count go up, instead of a second icon appearing?
+6. Open a treasure chest and skin something. Neither should be added.
+7. Open the map during combat. Are there any errors in `/ret errors`?
+
+**Reputation gained**
+
+1. Log in once, then earn some reputation. Open **Reputations** and choose **Gained** at the top.
+2. Does Today match what chat said you gained?
+3. After the next daily reset, has it moved to Yesterday?
+
 ## New in 0.2.3
 
 **Error log.** Turn off BugSack and BugGrabber first, then:
@@ -95,9 +141,7 @@ game can confirm them.
    characters. Does it show up for them straight away?
 7. **Professions.** Open each profession window once, then look at Known recipes and Missing recipes.
 8. **Lists.** Click a few lines and headings. Do they open and close, and does the list stay where it was?
-9. **Talents.** Is the build in use right for each character? Open a character, click the import code,
-   copy it and import it in the talent window. Is it the same build? Switch spec and check that the page
-   follows.
+9. **Talents.** Is the build in use right for each character? See **Talent trees** above.
 10. **Auctions.** Open your own auctions at the auction house, then look at Timers.
 11. **Weekly.** Do the Great Vault, keystone and lockouts match the game?
 12. **Guild bank.** Open it once. Do all the tabs you can see turn up in Items?

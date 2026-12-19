@@ -630,6 +630,167 @@ def test_reputations(client):
     assert rows["Silvermoon Court"][1] == "Renown 14"
 
 
+def rep(c, value, faction=2650):
+    """Sets a faction's standing and lets Retinue notice."""
+    c.do(f"for _, f in ipairs(world.factions) do if f.id == {faction} then f.value = {value} end end W.Fire('UPDATE_FACTION') W.Advance(1)")
+
+
+def gained(c):
+    return {r[0]: r[1:] for r in c.rows("reputations", mode="Gained")}
+
+
+@pytest.fixture
+def factions(client):
+    client.do("table.insert(world.factions, { name = 'Ravens', id = 2650, value = 100 }) table.insert(world.factions, { name = 'Shared', id = 2651, value = 100, wide = true })"
+              "table.insert(world.factions, { name = 'Paragons', id = 2700, value = 0 }) W.Fire('UPDATE_FACTION') W.Advance(1)")
+    return client
+
+
+def test_reputation_gained_each_day(factions):
+    c = factions
+    assert gained(c) == {}   # the first look is only a starting point
+    rep(c, 350)
+    rep(c, 400)
+    assert gained(c)["Ravens"] == ["+300", "", "+300", "Aldra"]
+    c.w.Advance(86400)
+    rep(c, 390)
+    assert gained(c)["Ravens"] == ["-10", "+300", "+290", "Aldra"]
+    c.w.Advance(86400 * 6)
+    rep(c, 391)
+    assert gained(c)["Ravens"] == ["+1", "", "-9", "Aldra"]
+    c.w.Advance(86400 * 8)
+    rep(c, 392)
+    assert gained(c)["Ravens"] == ["+1", "", "+1", "Aldra"] and len(list(c.ns.me.repDays)) == 1
+    c.rows("reputations", mode="Gained")
+    press(c, 1)
+    assert lines(c)[1] == "  Aldra | +1 | +1"
+
+
+def test_account_wide_reputation_counts_once(factions):
+    rep(factions, 600, 2651)
+    d = alt(factions).login()
+    d.do("table.insert(world.factions, { name = 'Shared', id = 2651, value = 600, wide = true }) W.Fire('UPDATE_FACTION') W.Advance(1)")
+    assert gained(d)["Shared"] == ["+500", "", "+500", "Whole account"]
+
+
+def test_renown_and_paragon_gains(factions):
+    c = factions
+    c.do("world.renown = { renownLevel = 15, renownReputationEarned = 200, renownLevelThreshold = 2500 } W.Fire('UPDATE_FACTION') W.Advance(1)")
+    assert gained(c)["Silvermoon Court"][0] == "+2,200"   # across the new level
+    # Not loaded yet, then loaded: neither is a gain or a loss.
+    c.do("world.renown = { renownLevel = 0, renownReputationEarned = 0, renownLevelThreshold = 0 } W.Fire('UPDATE_FACTION') W.Advance(1)")
+    c.do("world.renown = { renownLevel = 15, renownReputationEarned = 300, renownLevelThreshold = 2500 } W.Fire('UPDATE_FACTION') W.Advance(1)")
+    assert gained(c)["Silvermoon Court"][0] == "+2,300"
+    # Reaching paragon starts a new total; only what follows counts.
+    c.do("world.paragon = 4000 W.Fire('UPDATE_FACTION') W.Advance(1)")
+    assert "Paragons" not in gained(c)
+    c.do("world.paragon = 12500 W.Fire('UPDATE_FACTION') W.Advance(1)")
+    assert gained(c)["Paragons"][0] == "+8,500"
+
+
+GATHER = """world.items[700] = { name = 'Argentleaf', quality = 1, class = 7, subclass = 9 } world.items[701] = { name = 'Copper Ore', quality = 1, class = 7, subclass = 7 }
+    world.items[702] = { name = 'Odd Mote', quality = 1, class = 7, subclass = 10 }"""
+
+
+def gather(c, guid, loot, x=0.5, y=0.5, name="Wild Argentleaf"):
+    """Picks a node: the cast, then the loot window, which the game announces twice."""
+    c.do(f"{GATHER} world.spot = {{ x = {x}, y = {y} }} world.loot = {{ {', '.join('{ %r, %s }' % (guid, item) for item in loot)} }}")
+    c.w.Fire("UNIT_SPELLCAST_SENT", "player", name, "cast", 1)
+    c.w.Fire("LOOT_READY", True)
+    c.w.Fire("LOOT_OPENED", True, False)
+
+
+def nodes(c, map=1):
+    found = c.ns.db.nodes[map]
+    return [(n.name, n.kind, n.count) for n in found.values()] if found else []
+
+
+def test_lockouts_refresh_after_a_boss(client):
+    client.do("world.locks[1].done = 4")
+    client.w.Fire("ENCOUNTER_END", 1, "Boss", 1, 5, 1)
+    client.w.Fire("BOSS_KILL", 1, "Boss")
+    client.w.Advance(7)
+    assert client.ns.me.locks[1].done == 4
+
+
+def test_gathered_nodes_are_remembered(client):
+    gather(client, "GameObject-0-1", [702, 700])
+    assert nodes(client) == [("Wild Argentleaf", "herb", 1)]
+    gather(client, "GameObject-0-2", [700], x=0.505)           # the same place, another day
+    gather(client, "GameObject-0-3", [701], name="Copper Vein")   # ore in the same place is its own node
+    gather(client, "GameObject-0-4", [700], x=0.8, name="")    # no name given: use the item's
+    assert nodes(client) == [("Wild Argentleaf", "herb", 2), ("Copper Vein", "ore", 1), ("Argentleaf", "herb", 1)]
+
+
+def test_a_zone_without_a_picture_still_shows_its_nodes(client):
+    gather(client, "GameObject-0-1", [700])
+    client.do("W.env.C_Map.GetMapArtLayers = function() end")
+    client.rows("nodes")
+    press(client, 1)
+    canvas = client.env.RetinueWindow.canvases.map
+    assert canvas.note.shown and canvas.top.children[1].shown
+
+
+def test_other_loot_is_not_a_node(client):
+    gather(client, "Creature-0-1", [700])                # a herbalist's corpse
+    gather(client, "GameObject-0-1", [700, "'money'"])   # a chest
+    gather(client, "GameObject-0-2", [2589])             # a crate of cloth
+    client.do("world.fishing = true")
+    gather(client, "GameObject-0-3", [700])
+    client.do("world.fishing = false")
+    client.do("W.env.C_Map.GetPlayerMapPosition = function() end")   # in a dungeon
+    gather(client, "GameObject-0-4", [700])
+    assert nodes(client) == []
+
+
+def map_icons(c):
+    c.do("local layer = world.canvas.children[1] layer.scripts.OnUpdate(layer, 0.1)")
+    return c.eval("""(function() local out = {} for _, i in ipairs(world.canvas.children[1].children) do
+        if i.shown then out[#out + 1] = i.node.name .. " " .. i.points.CENTER.x * i.scale .. " " .. i.points.CENTER.y * i.scale end end return table.concat(out, ", ") end)()""")
+
+
+def test_nodes_are_drawn_on_the_map(client):
+    gather(client, "GameObject-0-1", [700], x=0.25, y=0.5, name="Leaf")
+    gather(client, "GameObject-0-2", [701], x=0.75, y=0.1, name="Vein")
+    assert map_icons(client) == "Leaf 250 -300, Vein 750 -60"
+    client.do("world.canvas.scale = 2")   # zooming keeps them in place
+    assert map_icons(client) == "Leaf 250 -300, Vein 750 -60"
+    client.do("local i = world.canvas.children[1].children[1] i.scripts.OnEnter(i)")
+    client.ns.options.mapNodes = "ore"
+    assert map_icons(client) == "Vein 750 -60"
+    client.do("world.viewing = 2")
+    assert map_icons(client) == ""
+    client.do("world.viewing = nil ns.options.mapNodes = 'off'")
+    assert map_icons(client) == ""
+
+
+def test_gathering_page(client):
+    assert client.rows("nodes") == []
+    gather(client, "GameObject-0-1", [700], x=0.25, name="Leaf")
+    gather(client, "GameObject-0-2", [701], x=0.75, name="Vein")
+    assert client.rows("nodes") == [["Elwynn Forest", "1", "1", "Just now"]]
+    assert len(client.rows("nodes", search="vein")) == 1
+    client.ns.Open("nodes", "")
+    press(client, 1)
+    canvas = client.env.RetinueWindow.canvases.map
+    icons = [i for i in canvas.top.children.values() if i.shown]
+    width, height = canvas.view.width, canvas.view.height
+    assert (width, height) == pytest.approx((774, 516), abs=1)   # as big as fits, in the map's own shape
+    assert [(i.node.name, i.points.CENTER.x / width, -i.points.CENTER.y / height) for i in icons] == [("Leaf", 0.25, 0.5), ("Vein", 0.75, 0.5)]
+    tiles = [t for t in canvas.art.children.values() if t.shown]
+    assert [t.texture for t in tiles] == [101, 102, 103, 104, 105, 106, 201, 202]
+    assert (tiles[7].points.TOPLEFT.x, tiles[7].width, tiles[7].height) == (356, 44, 128)   # the second half of an explored area
+    client.do("local i = W.env.RetinueWindow.canvases.map.top.children[2] i.scripts.OnEnter(i) i.scripts.OnMouseUp(i)")
+    assert look(client)[1] == "Vein"
+    gather(client, "GameObject-0-3", [700], x=0.1, name="Leaf")   # it keeps up while it's open
+    client.w.Advance(1)
+    assert sum(1 for i in canvas.top.children.values() if i.shown) == 3
+    client.do("local b = W.env.RetinueWindow.canvases.map.forget b.scripts.OnClick(b)")
+    client.do("local d = W.env.RetinueDialog d.box:SetText('forget') d.accept.scripts.OnClick()")
+    assert client.rows("nodes") == []
+    assert "Leaf" not in client.ns.Export()
+
+
 def lines(c):
     """What the open page shows, line by line: # for headings, indented by depth."""
     c.w.Advance(1)
@@ -690,7 +851,8 @@ def test_recipes_open_to_their_materials(client):
     for row in (2, 3, 4, 5):
         press(client, row)
     # Qualities count together, and the optional part is left out.
-    assert lines(client)[3:] == ["    Midnight | 80 / 100 | 1", "      Mageweave Bag", "        Linen Cloth | 5 needed | 20 owned", "        The Scarlet Key | 3 needed | 0 owned", "    Classic | 1"]
+    assert lines(client)[3:] == ["    Midnight | 80 / 100 | 1", "      Mageweave Bag", "        Linen Cloth | 5 needed | 20 owned", "        The Scarlet Key | 3 needed | 0 owned",
+                                 "        Add to shopping list...", "        Open in the profession window", "    Classic | 1"]
     # Expand all stops short of the recipes, which can run to thousands.
     client.ns.Open("professions", "")
     client.do("local w = W.env.RetinueWindow w.expand.scripts.OnClick(w.expand)")
@@ -707,6 +869,130 @@ def test_recipes_open_to_their_materials(client):
     d.login()
     assert d.ns.Import(client.ns.Export(), "Other") == 1
     assert d.eval("db.recipes[12065].tier") == "Midnight" and d.eval("db.recipes[12065].mats[1].n") == 5
+
+
+BOOK = """
+    local function slot(n, ...) local list = {} for i, id in ipairs({ ... }) do list[i] = { itemID = id } end return { required = true, quantityRequired = n, reagents = list } end
+    world.recipes = {
+        { id = 1, name = "Bag", item = 10050, learned = true, first = true, up = 0, mats = { slot(5, 2589, 2592) } },
+        { id = 2, name = "Robe", item = 14046, learned = true, up = 1, mats = { slot(10, 2589, 2592), slot(1, 7146) } },
+        { id = 3, name = "Hood", learned = false, source = "|cFFFFD200Vendor: |rTam|n|cFFFFD200Cost: |r50|TINTERFACE\\\\MONEYFRAME\\\\UI-GOLDICON.BLP:0|t" },
+        { id = 4, name = "Belt", learned = true },
+    }"""   # 20 Linen Cloth in the bags, and no keys
+
+
+def shop(c, row, text):
+    """Clicks an Add to shopping list line, and answers the question."""
+    press(c, row)
+    c.do(f"local d = W.env.RetinueDialog d.box:SetText('{text}') d.accept.scripts.OnClick()")
+    c.w.Advance(1)
+
+
+def test_where_to_get_missing_recipes(client):
+    client.do(BOOK)
+    open_profession(client)
+    assert client.rows("professions", mode="Missing recipes") == [["Hood", "Aldra", "Vendor: Tam   Cost: 50g"]]
+    assert len(client.rows("professions", search="vendor")) == 1
+    press(client, 2)
+    assert lines(client)[2:4] == ["  Where | Vendor: Tam", "  Where | Cost: 50g"]
+
+
+def test_can_make_now(client):
+    client.do(BOOK)
+    open_profession(client)
+    assert client.rows("professions", mode="Can make now") == [["Bag", "4", "Aldra"]]
+    client.do("world.bags[1][6] = { 7146, 7 } W.Fire('BAG_UPDATE_DELAYED') W.Advance(1)")
+    assert client.rows("professions", mode="Can make now") == [["Bag", "4", "Aldra"], ["Robe", "2", "Aldra"]]
+    d = alt(client).login()   # another character sees it too, but can't open it
+    client = d
+    assert client.rows("professions", search="bag", mode="Can make now")[0] == ["Bag", "8", "Aldra"]   # both bring 20 cloth
+    press(client, 3)
+    assert lines(client)[3:] == ["    5 x Linen Cloth | 40 owned", "    Add to shopping list..."]
+
+
+def test_worth_making(client):
+    client.do(BOOK)
+    open_profession(client)
+    assert client.rows("professions", mode="Worth making") == [["Bag", "Aldra", "Aldra"], ["Robe", "", "Aldra"]]
+    client.rows("professions", search="tailoring", mode="Skills")
+    for row in (2, 3, 4):
+        press(client, row)
+    assert lines(client)[4:] == ["      Bag | First craft + skill | Materials for 4", "      Belt", "      Robe | Likely skill-up"]
+    client.do("world.recipes[1].first = false world.recipes[1].up = 3 world.recipes[2].up = nil")
+    open_profession(client)
+    assert client.rows("professions", search="", mode="Worth making") == []
+
+
+def test_knowledge_to_spend(client):
+    client.do(BOOK + " world.knowledge = 5")
+    open_profession(client)
+    client.rows("professions", search="tailoring")
+    press(client, 2)
+    press(client, 3)
+    assert lines(client)[2].startswith("  Aldra  5 knowledge | 80 / 100") and "5 knowledge to spend" in lines(client)[3]
+    client.ns.PrintAlerts()
+    assert "Profession knowledge to spend" in list(client.w.chat.values())[-1]
+    client.world.knowledge = 0   # spent, without the profession's window
+    client.w.Fire("SKILL_LINE_SPECS_RANKS_CHANGED")
+    client.w.Advance(1)
+    assert lines(client)[2].startswith("  Aldra | 80 / 100")
+
+
+def test_shopping_list(client):
+    client.do(BOOK)
+    open_profession(client)
+    assert client.rows("professions", mode="Shopping list") == []
+    client.rows("professions", search="bag", mode="Known recipes")
+    press(client, 3)
+    assert lines(client)[-2:] == ["    Add to shopping list...", "    Open in the profession window"]
+    press(client, len(lines(client)))
+    assert client.world.openedRecipe == 1
+    shop(client, len(lines(client)) - 1, "3")
+    client.do("ns.SetShopping(2, 2)")
+    # 3 bags need 15 cloth and 2 robes need 20, so the two share what's owned.
+    assert client.rows("professions", search="", mode="Shopping list") == [["Linen Cloth", "35", "20", "15"], ["The Scarlet Key", "2", "0", "2"], ["Bag", "x3", "", "Aldra"], ["Robe", "x2", "", "Aldra"]]
+    assert "Shopping list: 15 more needed" in client.tooltip(2592)   # either quality counts
+    press(client, 2)
+    assert lines(client)[2] == "  Aldra | 20 | Bags 20"
+    press(client, 2)
+    # Crafting takes one off; other spells don't.
+    client.w.Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast", 1)
+    client.w.Fire("UNIT_SPELLCAST_SUCCEEDED", "party1", "cast", 1)
+    client.w.Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast", 999)
+    client.do("world.secret = 1 W.Fire('UNIT_SPELLCAST_SUCCEEDED', 'player', 'cast', 1) world.secret = nil")
+    assert client.eval("db.shopping[1]") == 2
+    client.do("ns.SetShopping(2, 0) ns.SetShopping(1, 1)")
+    assert "Shopping list: you have enough" in client.tooltip(2589)
+    client.w.Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast", 1)
+    assert client.eval("next(db.shopping)") is None and "off the shopping list" in list(client.w.chat.values())[-1]
+    assert not any("Shopping" in line for line in client.tooltip(2589))
+
+
+def test_shopping_list_takes_only_numbers(client):
+    for text in ("lots", "-3", "", "0"):
+        client.lua.eval("function(ns, t) ns.SetShopping(1, t) end")(client.ns, text)
+        assert client.eval("next(db.shopping)") is None
+
+
+def test_recipes_are_split_by_category(client):
+    client.do("""world.categories = { [1] = { name = "Garments", uiOrder = 20 }, [2] = { name = "Bags", uiOrder = 10 } }
+        world.recipes = { { id = 1, name = "Robe", item = 1, learned = true, cat = 1 }, { id = 2, name = "Hood", item = 2, learned = true, cat = 1 },
+            { id = 3, name = "Big Bag", item = 3, learned = true, cat = 2 }, { id = 4, name = "Oddity", item = 4, learned = true },
+            { id = 5, name = "Old Robe", item = 5, learned = true, cat = 1, tier = "Classic" } }""")
+    open_profession(client)
+    client.rows("professions", search="tailoring")
+    for row in (2, 3, 4):
+        press(client, row)
+    # In the game's order, with anything uncategorised last.
+    assert lines(client)[3:] == ["    Midnight | 80 / 100 | 4", "      Bags | 1", "      Garments | 2", "      Other | 1", "    Classic | 1"]
+    press(client, 6)
+    assert lines(client)[5:8] == ["      Garments | 2", "        Hood", "        Robe"]
+    press(client, 10)   # only one category here, so no extra step
+    assert lines(client)[9:] == ["    Classic | 1", "      Old Robe"]
+    # The list of known recipes is split by expansion.
+    client.rows("professions", mode="Known recipes")
+    press(client, 1)
+    assert lines(client) == ["# Tailoring  5", "# Classic  1", "# Midnight  4"]
 
 
 def test_recipes_from_older_versions_are_filled_in(client):
@@ -766,15 +1052,115 @@ def test_simulated_codes_match_blizzards_format(client):
         assert build.code.startswith(code_for(build.spec))
 
 
-def test_talents_in_use(client):
+def tree(c):
+    """What the open talent tree shows: talent -> (ranks, colored in), and the pairs of talents joined by a line."""
+    nodes, joined = {}, set()
+    for w in c.env.RetinueWindow.canvases.tree.children.values():
+        if w.shown and w.node:
+            nodes[w.node.e[1].id // 10] = (w.rank, not w.icon.grey)
+        if w.shown and w.kind == "Line":
+            joined.add((w["from"].node.e[1].id // 10, w.to.node.e[1].id // 10))
+    return nodes, joined
+
+
+def talent(c, number):
+    """The tooltip of a talent in the open tree."""
+    c.do(f"""W.env.GameTooltip.lines = {{}}
+        for _, w in ipairs(W.env.RetinueWindow.canvases.tree.children) do if w.shown and w.node and w.node.e[1].id == {number}1 then w.scripts.OnEnter(w) end end""")
+    return [line[1] for line in c.env.GameTooltip.lines.values()]
+
+
+def test_talent_tree(client):
     build = client.ns.me.build
     assert (build.specName, build.name, build.hero, build.code) == ("Fire", "Raid", "Sunfury", "C4DAactive")
-    assert client.rows("talents") == [["Aldra", "Fire", "Sunfury"]]
+    assert client.rows("talents") == [["Aldra", "Fire", "Sunfury", "Raid"]]
     assert len(client.rows("talents", search="mage fire")) == 1
     press(client, 1)
-    assert lines(client)[1:] == ["  Loadout | Raid", "  PvP talent | PvP 70", "  Import code | Click to copy"]
-    press(client, 4)
-    assert client.env.RetinueDialog.box.text == "C4DAactive"
+    window = client.env.RetinueWindow
+    canvas = window.canvases.tree
+    assert canvas.shown and not window.list.shown and canvas.code.text == "C4DAactive"
+    assert "Raid" in canvas.info.text and "PvP 70" in canvas.info.text
+    nodes, joined = tree(client)
+    assert nodes == {10: (1, True), 11: (2, True), 12: (0, False), 13: (1, True), 14: (0, False), 20: (1, True), 21: (3, True), 30: (1, True)}
+    assert joined == {(10, 11), (10, 12), (11, 13), (20, 21)}
+    assert [x.text for x in canvas.captions.values()] == ["Class", "Sunfury", "Fire"]
+    # Back to the list, and any page on the left closes the tree too.
+    client.do("local b = W.env.RetinueWindow.back b.scripts.OnClick(b)")
+    assert window.list.shown and not canvas.shown and not window.back.shown
+    press(client, 1)
+    client.rows("gear")
+    assert window.list.shown and not canvas.shown
+    assert client.problems() == ({}, {})
+
+
+def test_talents_keep_their_places(client):
+    client.rows("talents")
+    press(client, 1)
+    at = {w.node.e[1].id // 10: (w.points.TOPLEFT.x, w.points.TOPLEFT.y) for w in client.env.RetinueWindow.canvases.tree.children.values() if w.shown and w.node}
+    assert at[11][0] == at[13][0] < at[10][0] < at[12][0] < at[30][0] < at[20][0] == at[21][0]
+    assert at[10][1] == at[20][1] > at[11][1] == at[21][1] > at[13][1]
+    canvas = client.env.RetinueWindow.canvases.tree
+    assert all(0 <= x <= canvas.width - 28 and 0 <= -y <= canvas.height - 28 - 30 for x, y in at.values())
+
+
+def test_talent_tooltips(client):
+    client.rows("talents")
+    press(client, 1)
+    assert talent(client, 11) == ["Talent 11", "Rank 2 of 2", "GetTraitEntry 111 rank 2"]
+    assert talent(client, 12) == ["Talent 12", "Not taken", "GetTraitEntry 121 rank 1"]
+    assert talent(client, 13) == ["Other 13", "GetTraitEntry 132 rank 1", "Instead of Talent 13"]
+    assert talent(client, 14)[-1] == "A choice of these. None taken."
+    assert talent(client, 21)[1:] == ["Rank 3 of 4", "Tier 1: 2 of 2", "GetTraitEntry 211 rank 2", "Tier 2: 1 of 2", "GetTraitEntry 212 rank 1"]
+    client.world.noTip = 121
+    assert talent(client, 12)[-1] == "GetSpellByID 500121"
+
+
+def test_import_code_cannot_be_typed_over(client):
+    client.rows("talents")
+    press(client, 1)
+    client.do("local code = W.env.RetinueWindow.canvases.tree.code code.text = 'oops' code.scripts.OnTextChanged(code, true)")
+    assert client.env.RetinueWindow.canvases.tree.code.text == "C4DAactive"
+
+
+def test_an_open_tree_follows_the_character(client):
+    client.rows("talents")
+    press(client, 1)
+    client.do("world.talents[12].rank = 1 world.loadouts[900].code = 'C4DAnext'")
+    client.w.Fire("TRAIT_CONFIG_UPDATED", 900)
+    client.w.Advance(1)
+    assert tree(client)[0][12] == (1, True) and client.env.RetinueWindow.canvases.tree.code.text == "C4DAnext"
+    client.do("W.env.C_SpecializationInfo.GetSpecialization = function() return 3 end")
+    client.w.Fire("PLAYER_SPECIALIZATION_CHANGED")
+    client.w.Advance(1)
+    assert tree(client) == ({}, set()) and client.env.RetinueWindow.canvases.tree.code.text == ""
+
+
+def test_builds_recorded_before_trees_still_show_their_code(client):
+    client.do("ns.me.build.picks = nil ns.Touch()")
+    client.rows("talents")
+    press(client, 1)
+    canvas = client.env.RetinueWindow.canvases.tree
+    assert canvas.code.text == "C4DAactive" and "Log in to this character" in canvas.note.text and tree(client) == ({}, set())
+
+
+def test_characters_without_a_build_do_not_open(client):
+    client.do("ns.me.build = nil ns.Touch()")
+    assert client.rows("talents")[0][3] == "Log in to record"
+    press(client, 1)
+    assert client.env.RetinueWindow.list.shown
+
+
+def test_trees_travel_with_an_export(client):
+    other = Client().login()
+    other.do("db.chars = {} db.trees = {}")
+    other.lua.eval("function(ns, text) return ns.Import(text) end")(other.ns, client.ns.Export())
+    other.rows("talents")
+    press(other, 1)
+    assert tree(other)[0][11] == (2, True)
+    client.do("ns.me.hidden = true")
+    other.do("db.chars = {} db.trees = {}")
+    other.lua.eval("function(ns, text) return ns.Import(text) end")(other.ns, client.ns.Export())
+    assert list(other.ns.db.trees.keys()) == []
 
 
 def test_switching_spec_replaces_the_build(client):
@@ -792,7 +1178,7 @@ def test_codes_from_an_older_patch_are_marked(client):
     client.do("ns.me.build.patch = 120105 ns.Touch()")
     client.rows("talents")
     press(client, 1)
-    assert "older patch" in lines(client)[-1]
+    assert "older patch" in client.env.RetinueWindow.canvases.tree.info.text
 
 
 def test_loadouts_saved_by_earlier_builds_are_removed(client):
@@ -823,13 +1209,13 @@ def test_every_view_draws(client):
             client.do("""local w = W.env.RetinueWindow
                 for _, b in ipairs(W.DrawList(w.list, 20)) do if b.row then b.scripts.OnEnter(b) b.scripts.OnClick(b, 'RightButton') end end""")
     nav = sum(1 for b in client.env.RetinueWindow.nav.values() if b.shown)
-    assert nav == 11
+    assert nav == 12
 
 
 def test_totals_and_tooltip_across_characters(client):
     client.w.Visit("GuildBanker")
     d = alt(client).login()
-    rows = d.rows("items", search="linen")
+    rows = d.rows("items", search="linen", mode="By item")
     assert rows[0][0] == "Linen Cloth" and rows[0][1] == "240"
     assert [r[0] for r in d.rows("items", search="linen borin")] == ["Linen Cloth"]
     assert d.rows("items", search="linen zzz") == []
@@ -905,10 +1291,10 @@ def test_currencies_and_reputations_are_grouped(client):
 def test_items_open_to_who_has_them_and_where(client):
     client.w.Visit("GuildBanker")
     d = alt(client).login()
-    d.rows("items")
-    assert lines(d) == ["# x  3"]                     # groups start closed
+    d.rows("items", mode="By item")
+    assert lines(d) == ["# x  2"]                     # groups start closed
     press(d, 1)
-    assert len(lines(d)) == 4
+    assert len(lines(d)) == 3
     number = next(i for i, text in enumerate(lines(d), 1) if text.startswith("Linen"))
     press(d, number)
     assert sorted(lines(d)[number:number + 3]) == ["  <Night Watch> | 200 | Tab 1 200", "  Aldra | 20 | Bags 20", "  Borin | 20 | Bags 20"]
@@ -918,6 +1304,37 @@ def test_items_open_to_who_has_them_and_where(client):
     d.rows("items", search="linen")
     assert len(lines(d)) == 5
     assert d.problems() == ({}, {})
+
+
+def test_items_open_under_each_character(client):
+    client.w.Visit("GuildBanker")
+    d = alt(client).login()
+    d.rows("items")
+    # Whoever is playing first, then other characters, then the banks, all closed.
+    assert lines(d) == ["# Borin  2", "# Aldra  2", "# <Night Watch>  1"]
+    press(d, 2)
+    assert lines(d)[1:] == ["# Aldra  2", "# Bags  2", "# <Night Watch>  1"]   # worn gear is on the Gear page
+    press(d, 3)
+    assert lines(d)[2:5] == ["# Bags  2", "  Hearthstone | 1 | x", "  Linen Cloth | 20 | x"]
+    press(d, 2)
+    assert len(lines(d)) == 3
+    # A search opens every place with a match, and leaves out the rest.
+    d.rows("items", search="linen")
+    assert lines(d) == ["# Borin  1", "# Bags  1", "  Linen Cloth | 20 | x", "# Aldra  1", "# Bags  1", "  Linen Cloth | 20 | x", "# <Night Watch>  1", "# Tab 1  1", "  Linen Cloth | 200 | x"]
+    d.rows("items", search="aldra bags hearth")
+    assert lines(d) == ["# Aldra  1", "# Bags  1", "  Hearthstone | 1 | x"]
+    assert d.rows("items", search="thunderfury") == []
+    assert "Aldra = Worn 1" in d.tooltip(19019)
+
+
+def test_an_item_in_two_places_is_listed_in_both(client):
+    client.do("ns.me.store.bank = { items = { [2589] = 5 } } ns.Touch()")
+    client.rows("items", search="linen")
+    assert lines(client) == ["# Aldra  2", "# Bags  1", "  Linen Cloth | 20 | x", "# Bank  1", "  Linen Cloth | 5 | x"]
+    client.ns.Open("items", "")
+    client.do("local w = W.env.RetinueWindow w.expand.scripts.OnClick(w.expand)")
+    assert len(lines(client)) == 6
+    assert client.problems() == ({}, {})
 
 
 def test_gear_shows_the_lowest_piece_and_opens_to_all(client):
@@ -955,7 +1372,7 @@ def test_older_expansions_start_closed(client):
 
 def test_long_lists_of_owners_stay_short(client):
     client.do("for i = 1, 20 do db.chars['Player-9-' .. i] = { name = 'Alt' .. i, realm = 'R', class = 'MAGE', level = 1, store = { bags = { items = { [2589] = i } } } } end ns.Touch()")
-    assert client.rows("items", search="linen")[0][2].endswith("+20 more")
+    assert client.rows("items", search="linen", mode="By item")[0][2].endswith("+20 more")
     assert len(client.rows("items", search="linen alt7")) == 1
 
 
@@ -985,7 +1402,7 @@ def test_export_and_import(client):
     copy = other.eval("db.chars['Player-1-0001']")
     assert copy["from"] and copy.group is None and copy.store.bags["items"][2589] == 20
     assert len(other.rows("characters")) == 2
-    assert len(other.rows("items", search="linen")) == 1
+    assert len(other.rows("items", search="linen")) == 2   # yours and the imported one
     other.ns.Import(other.ns.Export())       # your own characters are never overwritten
     assert other.ns.me["from"] is None
     assert other.problems() == ({}, {})

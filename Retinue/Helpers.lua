@@ -1,6 +1,6 @@
 -- Helpers: small conveniences that act on the game's own windows.
 --
--- They stand apart from the records: nothing here writes to RetinueDB, and nothing else
+-- They stand apart from the records: nothing here writes to RetinueDB (except the shopping list), and nothing else
 -- depends on them. Each has its own switch in Options, and a failure in one is recorded for
 -- the error report without touching the others. Helpers that spend, sell or move something
 -- start switched off.
@@ -179,4 +179,15 @@ hooksecurefunc("GameTooltip_SetDefaultAnchor", guard("position", function(tip, p
 	if where == "all" or (where == "world" and parent == UIParent) then
 		tip:SetOwner(parent, "ANCHOR_CURSOR_RIGHT")
 	end
+end))
+
+---------------------------------------------------------------------------------------------
+-- Shopping list: crafting something takes it off. A recipe's id is also the spell you cast to make it.
+
+ns.On("UNIT_SPELLCAST_SUCCEEDED", ns.Guard("shopping", function(unit, _, spell)
+	if ns.IsSecret(unit) or ns.IsSecret(spell) or unit ~= "player" or not ns.db then return end
+	local left = ns.db.shopping[spell]
+	if not left then return end
+	ns.SetShopping(spell, left - 1)
+	if left == 1 then ns.Print(ns.RecipeName(spell) .. " is done, and off the shopping list.") end
 end))

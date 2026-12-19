@@ -39,6 +39,16 @@ local function addRecipes(tip, id)
 	end
 end
 
+local function addShopping(tip, id)
+	local entry = ns.Shopping().byItem[id]
+	if not entry then return end
+	if entry.missing > 0 then
+		tip:AddLine(("Shopping list: %s more needed"):format(BreakUpLargeNumbers(entry.missing)), 1, 0.82, 0)
+	else
+		tip:AddLine("Shopping list: you have enough", 0.32, 0.72, 0.53)
+	end
+end
+
 -- The game has its own lines for this, but usually only shows the one for a missing look.
 local GAME_LINES = {
 	[TRANSMOGRIFY_TOOLTIP_APPEARANCE_KNOWN] = true,
@@ -79,6 +89,7 @@ local function extend(tip, data)
 	-- An error here would break every item tooltip in the game, so it's recorded instead.
 	local ok, err = pcall(function()
 		if ns.options.tooltipCounts then addCounts(tip, id) end
+		if ns.options.tooltipShopping then addShopping(tip, id) end
 		if ns.options.tooltipAppearance then addAppearance(tip, data) end
 		if ns.options.tooltipRecipes then addRecipes(tip, id) end
 	end)

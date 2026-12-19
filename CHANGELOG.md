@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.3.0 (test build)
+
+- **Reputation gained**: today, yesterday and over 7 days, for each character. Choose **Gained** at the top of the
+  Reputations page. Days change at the daily reset, and account-wide reputations count once.
+- **Gathering**: remembers where you pick herbs and mine ore, and shows those places on the world map. On the
+  Gathering page, click a zone to see its map with your places on it, and click one to point the arrow at it.
+- **Items are listed under each character**, split into bags, bank, mail and auctions. The current character
+  is first and shared banks are last. Worn gear is now only on the Gear page. Choose **By item** at
+  the top of the page for totals across everyone.
+- **Recipes are split by category** inside each expansion, such as Bags or Garments, in the game's own order. The
+  list of known recipes is split by expansion. Open each profession's window once to fill in the categories.
+- **More for recipes**, on the Professions page. Open each profession's window once to fill these in.
+  - **Missing recipes** says where to get each one, in the game's own words.
+  - **Can make now** lists every recipe you own the materials for, how many times, and who can make it.
+  - **Worth making** lists first crafts not done yet, and recipes that can still raise someone's skill.
+  - **Shopping list** adds up the materials for the recipes you choose and shows what's still to get. Item tooltips
+    show it too, and crafting something takes it off.
+  - Profession knowledge waiting to be spent shows beside each character and in the login summary.
+  - Click **Open in the profession window** under a recipe your character knows to go straight to it.
+- **Talent trees.** Click a character on the Talents page to see their class, hero and spec trees, with ranks and
+  choices. Point at a talent to read it. The import code is below the tree, ready to copy. Log in to each character
+  once to record theirs.
+- Fixed an error after every boss, which could leave raid lockouts out of date until you next logged in.
+
 ## 0.2.3 (test build)
 
 - **Error log**: a page of errors from any addon, kept between sessions, with the full text to copy. Retinue

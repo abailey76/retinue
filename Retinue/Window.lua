@@ -9,6 +9,7 @@ local INK, INK_RAISED, PAGE, STRIPE = { 0.07, 0.10, 0.13 }, { 0.16, 0.23, 0.28 }
 local ACCENT = { 0.16, 0.44, 0.75 }   -- the blue Satchel uses for Retail
 
 local window, dialog
+local inside   -- what is open in place of the list: { title, kind, draw }
 local current, mode, searches = "characters", {}, {}
 local sorts = {}   -- "view:mode" -> { column, descending }
 local opened = {}  -- "view:mode" -> { all = true or nil, [row key] = open }
@@ -37,6 +38,8 @@ local function textButton(parent, width, justify, onClick)
 	return button
 end
 
+ns.ui = { fill = fill, label = label, textButton = textButton, INK = INK, INK_RAISED = INK_RAISED, GREY = { 0.5, 0.56, 0.61 } }
+
 ---------------------------------------------------------------------------------------------
 -- Rows: view -> filter -> sort
 
@@ -44,7 +47,7 @@ local function active()
 	local v = ns.views[current]
 	local m = v.modes and v.modes[mode[current] or 1] or {}
 	return v, {
-		columns = m.columns or v.columns, rows = m.rows or v.rows, footer = v.footer, empty = v.empty,
+		columns = m.columns or v.columns, rows = m.rows or v.rows, footer = m.footer or v.footer, empty = m.empty or v.empty,
 		icons = m.icons or (v.icons and not m.rows), closed = m.closed or (not m.rows and v.closed),
 		sort = m.sort or v.sort, descending = v.descending, id = current .. ":" .. (mode[current] or 1),
 	}
@@ -94,6 +97,11 @@ function ns.VisibleRows()
 				if s[2] ~= t[2] then return s[2] < t[2] end
 				return s[1] < t[1]
 			end
+			local g, h = a.group, b.group   -- and so do the groups inside them
+			if g and h and g[1] ~= h[1] then
+				if g[2] ~= h[2] then return g[2] < h[2] end
+				return g[1] < h[1]
+			end
 			if x[1] ~= y[1] then
 				if sort[2] then return x[1] > y[1] end
 				return x[1] < y[1]
@@ -110,7 +118,7 @@ end
 -- Opening and closing
 --
 -- A row with children opens to show them underneath, and they can have children of their own.
--- Section headings open and close the same way.
+-- Section headings open and close the same way, and so do the groups some sections are split into.
 
 local function isOpen(state, key, default)
 	if state[key] ~= nil then return state[key] end
@@ -122,9 +130,12 @@ function ns.VisibleLines()
 	local rows, page, sort = ns.VisibleRows()
 	local state, searching = opened[page.id] or {}, (searches[current] or "") ~= ""
 	local lines, heading, headingOpen, count, headings, size = {}, nil, true, 0, 0, {}
+	local function tally(name) size[name] = (size[name] or 0) + 1 end
 	for _, row in ipairs(rows) do
-		if row.section then size[row.section[1]] = (size[row.section[1]] or 0) + 1 end
+		if row.section then tally(row.section[1]) end
+		if row.group then tally(row.section[1] .. "#" .. row.group[1]) end
 	end
+	local group, groupOpen = nil, true
 
 	local function add(row, depth, path, striped)
 		local key = row.children and path .. "/" .. tostring(row.key)
@@ -138,15 +149,21 @@ function ns.VisibleLines()
 
 	for _, row in ipairs(rows) do
 		if row.section and row.section[1] ~= heading then
-			heading, count, headings = row.section[1], 0, headings + 1
+			heading, count, headings, group, groupOpen = row.section[1], 0, headings + 1, nil, true
 			local key = "#" .. heading
 			-- A search looks inside closed sections, so it opens them.
 			headingOpen = searching or isOpen(state, key, not page.closed or (page.closed == "rest" and headings == 1))
 			lines[#lines + 1] = { heading = ("%s  |cff7f909b%d|r"):format(heading, size[heading]), page = page, depth = 0, key = key, open = headingOpen }
 		end
-		if headingOpen then
+		if headingOpen and row.group and row.group[1] ~= group then
+			group = row.group[1]
+			local name = heading .. "#" .. group
+			groupOpen = searching or isOpen(state, "#" .. name, not page.closed)
+			lines[#lines + 1] = { heading = ("%s  |cff7f909b%d|r"):format(group, size[name]), page = page, depth = 1, key = "#" .. name, open = groupOpen }
+		end
+		if headingOpen and groupOpen then
 			count = count + 1
-			add(row, 0, "", count % 2 == 0)
+			add(row, row.group and 1 or 0, "", count % 2 == 0)
 		end
 	end
 	return lines, page, sort, #rows
@@ -264,6 +281,10 @@ local function createRow(button)
 			opened[id] = opened[id] or {}
 			opened[id][line.key] = not line.open
 			redraw()
+		elseif row.inside then
+			inside = row.inside
+			GameTooltip:Hide()
+			redraw()
 		elseif row.click then
 			row.click()
 		end
@@ -275,6 +296,7 @@ local function drawRow(button, data)
 	local row, page, depth = data.row or {}, data.page, data.depth
 	button.row, button.line = data.row, data
 	button.heading:SetText(data.heading or "")
+	button.heading:SetPoint("LEFT", 10 + ARROW + depth * STEP, -1)
 	button.stripe:SetShown(data.striped or depth > 0)
 	local shade = depth > 0 and INK or STRIPE
 	button.stripe:SetColorTexture(shade[1], shade[2], shade[3], 1)
@@ -282,12 +304,12 @@ local function drawRow(button, data)
 	button.arrow:SetShown(data.key ~= nil)
 	if data.key then
 		button.arrow:SetTexture(data.open and "Interface\\Buttons\\UI-MinusButton-Up" or "Interface\\Buttons\\UI-PlusButton-Up")
-		button.arrow:SetPoint("LEFT", depth == 0 and 8 or indentOf(page, depth) - ARROW, 0)
+		button.arrow:SetPoint("LEFT", data.heading and 8 + depth * STEP or depth == 0 and 8 or indentOf(page, depth) - ARROW, 0)
 	end
 	button.icon:SetShown(row.icon ~= nil)
 	if row.icon then
 		button.icon:SetTexture(row.icon)
-		button.icon:SetPoint("LEFT", 10 + (page.expandable and ARROW or 0), 0)
+		button.icon:SetPoint("LEFT", 10 + (page.expandable and ARROW or 0) + depth * STEP, 0)
 	end
 
 	local count = row.detail and 2 or #page.columns
@@ -312,6 +334,22 @@ local function scopeName() return SCOPE_NAMES[ns.options.scope] or ns.options.sc
 
 function redraw()
 	if not window or not window:IsShown() then return end
+	for _, part in ipairs(window.parts) do part:SetShown(not inside) end
+	for kind, canvas in pairs(window.canvases) do canvas:SetShown(inside ~= nil and inside.kind == kind) end
+	window.back:SetShown(inside ~= nil)
+	window.title:SetPoint("TOPLEFT", SIDEBAR + PAD + 10 + (inside and 70 or 0), -18)
+	if inside then
+		window.title:SetText(inside.title)
+		local canvas = window.canvases[inside.kind]
+		if not canvas then
+			canvas = CreateFrame("Frame", nil, window)
+			canvas:SetPoint("TOPLEFT", SIDEBAR + PAD, -48)
+			canvas:SetSize(WIDTH - SIDEBAR - PAD * 2, HEIGHT - 48 - 10)
+			window.canvases[inside.kind] = canvas
+		end
+		inside.draw(canvas)
+		return
+	end
 	local lines, page, sort, count = ns.VisibleLines()
 	local v = ns.views[current]
 
@@ -381,7 +419,7 @@ end
 -- Building the window, once, the first time it's opened
 
 local function select_(key)
-	current = key
+	current, inside = key, nil
 	window.search:SetText(searches[key] or "")
 	window.search.Instructions:SetText(ns.views[key].hint or "Search")
 	window.list:ScrollToBegin(true)
@@ -521,6 +559,17 @@ local function build()
 	window.footer = label(window)
 	window.footer:SetPoint("BOTTOMLEFT", SIDEBAR + PAD + 10, 12)
 	window.footer:SetPoint("BOTTOMRIGHT", -PAD, 12)
+
+	-- A row can open a page of its own here, in place of everything listed in parts.
+	window.parts = { window.search, window.scope, window.mode, window.expand, window.header, line, window.list, bar, window.empty, window.footer }
+	window.canvases = {}   -- one for each kind of page
+	window.back = textButton(window, 64, "LEFT", function()
+		inside = nil
+		GameTooltip:Hide()
+		redraw()
+	end)
+	window.back:SetPoint("TOPLEFT", SIDEBAR + PAD, -15)
+	window.back.text:SetText("|cff9fb0ba< Back|r")
 end
 
 function ns.Open(key, search)

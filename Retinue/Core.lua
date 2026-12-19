@@ -6,7 +6,9 @@
 --   game events -> Collect.lua -> RetinueDB -> Query.lua -> Views.lua -> Window.lua
 --                                                        -> Tooltip.lua
 --
--- Helpers.lua, Waypoints.lua and Units.lua stand apart: switchable conveniences that act on the game.
+-- Trees.lua draws the talent tree inside the window.
+--
+-- Helpers.lua, Waypoints.lua, Nodes.lua and Units.lua stand apart: switchable conveniences that act on the game.
 -- Errors.lua does too. It keeps a log of errors from any addon.
 local ADDON, ns = ...
 
@@ -21,6 +23,7 @@ local DEFAULTS = {
 	tooltipCounts = true,   -- item counts in tooltips
 	tooltipRecipes = true,  -- who knows / crafts this
 	tooltipAppearance = true,
+	tooltipShopping = true, -- how many the shopping list still needs
 	minimap = true,
 	minimapAngle = 200,
 	loginAlerts = true,
@@ -36,6 +39,7 @@ local DEFAULTS = {
 	knownItems = true,
 	tooltipPosition = "game",   -- "game", "world" or "all" (at the mouse)
 	waypoints = true,
+	mapNodes = "all",           -- "all", "herb", "ore" or "off"
 	unitTooltips = true,        -- class colours and details for players and creatures
 	arrowX = 0, arrowY = 200,   -- from the middle of the screen
 }
@@ -163,7 +167,7 @@ local function openDatabase()
 	local db = RetinueDB or {}
 	RetinueDB = db
 	db.version = 1
-	for _, key in ipairs({ "options", "chars", "banks", "items", "recipes", "catalog", "currencies", "factions", "waypoints" }) do
+	for _, key in ipairs({ "options", "chars", "banks", "items", "recipes", "catalog", "currencies", "factions", "waypoints", "nodes", "repDays", "trees", "sources", "shopping" }) do
 		db[key] = db[key] or {}
 	end
 	for key, value in pairs(DEFAULTS) do
@@ -188,7 +192,7 @@ local function openCharacter()
 	local me = ns.db.chars[guid] or {}
 	ns.db.chars[guid] = me
 	me.from = nil   -- an imported copy becomes the real thing
-	for _, key in ipairs({ "store", "gear", "currencies", "reps", "profs", "recipes", "cooldowns", "locks" }) do
+	for _, key in ipairs({ "store", "gear", "currencies", "reps", "profs", "recipes", "cooldowns", "locks", "repDays" }) do
 		me[key] = me[key] or {}
 	end
 	ns.me, ns.guid = me, guid

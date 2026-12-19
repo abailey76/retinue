@@ -212,6 +212,14 @@ local function way(text)
 	end
 end
 ns.Way = ns.Guard("waypoints", way)
+ns.SamePlace, ns.MapName = samePlace, mapName
+
+function ns.GoTo(point)
+	if not ns.options.waypoints then return ns.Print("Waypoints are switched off. Turn them on in /ret options.") end
+	point = add(point)
+	pointTo(point)
+	ns.Print("Going to " .. describe(point))
+end
 
 ---------------------------------------------------------------------------------------------
 -- The arrow

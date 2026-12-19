@@ -112,40 +112,72 @@ view({
 	end,
 })
 
+-- Every character's bags, bank, mail and so on, then the banks they share. An item kept in two
+-- places has a row in each.
+local function itemsByOwner()
+	local rows, known = {}, {}
+	for position, owner in ipairs(ns.Owners()) do
+		-- Whoever you're playing comes first, then the rest by when they were last played.
+		local section = { ns.Name(owner), owner == ns.me and 0 or position }
+		for _, container in ipairs(ns.Containers(owner)) do
+			local group = { container.name, container.order }
+			for id, count in pairs(container.items) do
+				local item = known[id]
+				if not item then   -- the same item is often in many hands
+					local label, name = ns.ItemLabel(id)
+					local _, kind = C_Item.GetItemInfoInstant(id)
+					item = { label = { label, name }, kind = kind or "Other", icon = C_Item.GetItemIconByID(id),
+						link = ns.db.items[id] and ns.db.items[id].link or id }
+					known[id] = item
+				end
+				rows[#rows + 1] = {
+					item.label, { BreakUpLargeNumbers(count), count }, muted(item.kind),
+					section = section, group = group, icon = item.icon, link = item.link, find = owner.name .. " " .. container.name,
+				}
+			end
+		end
+	end
+	return rows
+end
+
+local function itemsByItem()
+	local held = {}
+	for _, owner in ipairs(ns.Owners()) do
+		local mine = {}
+		for key, store in pairs(owner.store or {}) do
+			for id, n in pairs(key ~= "gear" and store.items or {}) do mine[id] = (mine[id] or 0) + n end
+		end
+		for id, n in pairs(mine) do
+			local item = held[id] or { total = 0 }
+			held[id], item.total = item, item.total + n
+			item[#item + 1] = { owner = owner, count = n }
+		end
+	end
+	local rows = {}
+	for id, item in pairs(held) do
+		table.sort(item, function(a, b) return a.count > b.count end)
+		local label, name = ns.ItemLabel(id)
+		local _, kind, _, _, _, class = C_Item.GetItemInfoInstant(id)
+		rows[#rows + 1] = {
+			{ label, name }, { BreakUpLargeNumbers(item.total), item.total }, holders(item),
+			key = id, children = function()
+				local _, list = ns.CountItem(id, true)
+				return ownerRows(list, function(e) return BreakUpLargeNumbers(e.count), muted(e.places) end)()
+			end,
+			icon = C_Item.GetItemIconByID(id), link = ns.db.items[id] and ns.db.items[id].link or id,
+			section = { kind or "Other", class or 99 }, find = kind,
+		}
+	end
+	return rows
+end
+
 view({
-	key = "items", title = "Items", hint = "Search by item or character", icons = true, closed = true,
-	columns = { { "Item", 420 }, { "Total", 110, "RIGHT" }, { "Held by", 0 } },
-	sort = 1,
-	rows = function()
-		local held = {}
-		for _, owner in ipairs(ns.Owners()) do
-			local mine = {}
-			for _, store in pairs(owner.store or {}) do
-				for id, n in pairs(store.items or {}) do mine[id] = (mine[id] or 0) + n end
-			end
-			for id, n in pairs(mine) do
-				local item = held[id] or { total = 0 }
-				held[id], item.total = item, item.total + n
-				item[#item + 1] = { owner = owner, count = n }
-			end
-		end
-		local rows = {}
-		for id, item in pairs(held) do
-			table.sort(item, function(a, b) return a.count > b.count end)
-			local label, name = ns.ItemLabel(id)
-			local _, kind, _, _, _, class = C_Item.GetItemInfoInstant(id)
-			rows[#rows + 1] = {
-				{ label, name }, { BreakUpLargeNumbers(item.total), item.total }, holders(item),
-				key = id, children = function()
-					local _, list = ns.CountItem(id)
-					return ownerRows(list, function(e) return BreakUpLargeNumbers(e.count), muted(e.places) end)()
-				end,
-				icon = C_Item.GetItemIconByID(id), link = ns.db.items[id] and ns.db.items[id].link or id,
-				section = { kind or "Other", class or 99 }, find = kind,
-			}
-		end
-		return rows
-	end,
+	key = "items", title = "Items", hint = "Item, character or place", icons = true, closed = true,
+	columns = { { "Item", 420 }, { "Count", 110, "RIGHT" }, { "Type", 0 } }, sort = 1, rows = itemsByOwner,
+	modes = {
+		{ "By character" },
+		{ "By item", icons = true, closed = true, columns = { { "Item", 420 }, { "Total", 110, "RIGHT" }, { "Held by", 0 } }, sort = 1, rows = itemsByItem },
+	},
 	footer = function(shown) return ("%d items"):format(shown) end,
 })
 
@@ -182,33 +214,17 @@ view({
 
 view({
 	key = "talents", title = "Talents", hint = "Search by class or spec",
-	columns = { { "Name", 240 }, { "Spec", 220 }, { "Hero talents", 0 } },
+	columns = { { "Name", 220 }, { "Spec", 170 }, { "Hero talents", 200 }, { "Loadout", 0 } },
 	sort = 1,
+	footer = function() return "Click a character to see the talent tree and import code." end,
 	rows = function()
-		local rows, patch = {}, select(4, GetBuildInfo())
+		local rows = {}
 		for i, c in ipairs(ns.Characters()) do
 			local build = c.build
-			local old = build and build.patch and build.patch ~= patch
 			rows[i] = {
-				ns.Name(c), build and build.specName or c.spec or "", build and build.hero or "", char = c, find = c.class,
-				key = c.guid, children = function()
-					local list = {}
-					if not build then
-						detail(list, "Talents", "Log in to this character to record them")
-						return list
-					end
-					detail(list, "Loadout", build.name)
-					for _, id in pairs(build.pvp or {}) do
-						local talent = C_SpecializationInfo.GetPvpTalentInfo(id)
-						detail(list, "PvP talent", talent and talent.name)
-					end
-					detail(list, "Import code", "|cff52b788Click to copy|r" .. (old and "  |cffffd100(older patch, so the game may not accept it)|r" or ""))
-					list[#list].click = function()
-						ns.Dialog(("%s: %s"):format(c.name, build.specName), "Press Ctrl+C (Cmd+C on a Mac) to copy. Then, on a character of the same class, "
-							.. "open the talent window and choose Import from the loadout menu.", build.code)
-					end
-					return list
-				end,
+				ns.Name(c), build and build.specName or c.spec or "", build and build.hero or "",
+				build and (build.name or "") or "|cff7f909bLog in to record|r", char = c, find = c.class, key = c.guid,
+				inside = build and { title = ns.Name(c) .. "  " .. build.specName, kind = "tree", draw = function(canvas) ns.DrawTree(canvas, c) end },
 			}
 		end
 		return rows
@@ -225,6 +241,29 @@ local function materialRows(id, cells)
 	return rows
 end
 
+local DO = "|cff52b788%s|r"   -- a line that does something when clicked
+
+-- What you can do with a recipe, for the end of its children.
+local function addActions(rows, id)
+	local recipe = ns.db.recipes[id]
+	if not recipe then return end
+	if recipe.mats then
+		local times = ns.db.shopping[id]
+		rows[#rows + 1] = { DO:format(times and ("On the shopping list x%d. Change..."):format(times) or "Add to shopping list..."), "", "", "", click = function()
+			ns.Dialog(ns.RecipeName(id), "How many times do you want to make it? Type 0 to take it off the list.", tostring(ns.db.shopping[id] or 1), function(text)
+				ns.SetShopping(id, strtrim(text))
+			end)
+		end }
+	end
+	local mine = ns.me.recipes and ns.me.recipes[recipe.prof]
+	if mine and mine[id] then
+		rows[#rows + 1] = { DO:format("Open in the profession window"), "", "", "", click = function()
+			if InCombatLockdown() then return ns.Print("Wait until you're out of combat.") end
+			C_TradeSkillUI.OpenRecipe(id)
+		end }
+	end
+end
+
 local function recipeRows(missing)
 	local rows = {}
 	local function add(id, profession)
@@ -234,7 +273,8 @@ local function recipeRows(missing)
 		local name, list = ns.RecipeName(id), {}
 		for i, char in ipairs(missing and lacks or knows) do list[i] = { owner = char } end
 		rows[#rows + 1] = {
-			name, holders(list), section = { profession, 0 }, find = profession, key = id,
+			name, holders(list), missing and (ns.db.sources[id] or ""):gsub("\n", "   ") or nil, section = { profession, 0 }, find = profession, key = id,
+			group = not missing and { known and known.tier or "Other", known and known.tier and 0 or 1 } or nil,
 			icon = known and known.item and known.item > 0 and C_Item.GetItemIconByID(known.item) or nil,
 			link = known and known.item,
 			children = function()
@@ -242,7 +282,15 @@ local function recipeRows(missing)
 				for _, char in ipairs(knows) do all[#all + 1] = { owner = char, text = "|cff52b788Known|r" } end
 				for _, char in ipairs(lacks) do all[#all + 1] = { owner = char, text = muted("Not known") } end
 				local rows = ownerRows(all, function(e) return e.text end)()
+				if missing then
+					local at = 1
+					for line in (ns.db.sources[id] or ""):gmatch("[^\n]+") do
+						table.insert(rows, at, { muted("Where"), line, detail = true })
+						at = at + 1
+					end
+				end
 				for _, row in ipairs(materialRows(id, function(m, owned) return { m.needed .. " x " .. m.name, owned } end)) do rows[#rows + 1] = row end
+				addActions(rows, id)
 				return rows
 			end,
 		}
@@ -273,18 +321,31 @@ local function knownByTier(char, profession)
 	return tiers
 end
 
-local function bookRows(ids)
+local SKILL_UP = { [0] = "|cffff8040Skill-up|r", "|cffffff00Likely skill-up|r", "|cff40c040Small chance|r" }   -- the game's own colors
+local FIRST = "|cffffd100First craft|r"
+
+-- What's still worth making for its own sake: "First craft", "Skill-up" or both.
+local function worth(char, profession, id)
+	local todo = char.todo and char.todo[profession] or {}
+	local first, skill = todo.first and todo.first[id], todo.skill and SKILL_UP[todo.skill[id]]
+	if first and skill then return FIRST .. " + " .. "|cffff8040skill|r" end
+	return first and FIRST or skill or ""
+end
+
+local function bookRows(ids, char, profession)
 	return function()
 		local rows = {}
 		for i, id in ipairs(ids) do
 			local recipe = ns.db.recipes[id] or {}
 			local _, times = ns.Materials(id)
 			rows[i] = {
-				ns.RecipeName(id), "", "", times > 0 and muted("Materials for " .. BreakUpLargeNumbers(times)) or "",
+				ns.RecipeName(id), worth(char, profession, id), "", times > 0 and muted("Materials for " .. BreakUpLargeNumbers(times)) or "",
 				key = id, link = recipe.item,
-				children = recipe.mats and function()
-					return materialRows(id, function(m, owned) return { m.name, m.needed .. " needed", owned, "" } end)
-				end or nil,
+				children = function()
+					local list = materialRows(id, function(m, owned) return { m.name, m.needed .. " needed", owned, "" } end)
+					addActions(list, id)
+					return list
+				end,
 			}
 		end
 		table.sort(rows, function(a, b)
@@ -295,25 +356,53 @@ local function bookRows(ids)
 	end
 end
 
+-- The same recipes under the game's own categories, unless there's only one.
+local function categoryRows(ids, char, profession)
+	return function()
+		local groups, names = {}, {}
+		for _, id in ipairs(ids) do
+			local recipe = ns.db.recipes[id] or {}
+			local name = recipe.cat or ""
+			if not groups[name] then
+				groups[name] = { order = recipe.cat and recipe.order or 9999 }
+				names[#names + 1] = name
+			end
+			table.insert(groups[name], id)
+		end
+		if #names == 1 then return bookRows(ids, char, profession)() end
+		table.sort(names, function(a, b)
+			if groups[a].order ~= groups[b].order then return groups[a].order < groups[b].order end
+			return a < b
+		end)
+		local rows = {}
+		for i, name in ipairs(names) do
+			rows[i] = { name ~= "" and name or "Other", "", tostring(#groups[name]), "", key = "cat:" .. name, children = bookRows(groups[name], char, profession) }
+		end
+		return rows
+	end
+end
+
 local function professionChildren(list, profession)
 	return function()
 		local rows = {}
 		for i, e in ipairs(list) do
 			local p, tiers = e.skill, {}
 			local known = knownByTier(e.owner, profession)
-			local function book(name, title, skill)
+			local function book(name, title, skill, points)
 				local ids = known[name]
-				tiers[#tiers + 1] = { title, skill, ids and tostring(#ids) or "", "", key = "tier:" .. name, children = ids and bookRows(ids) or nil, long = true }
+				tiers[#tiers + 1] = { title, skill, ids and tostring(#ids) or "", (points or 0) > 0 and ("|cffffd100%d knowledge to spend|r"):format(points) or "",
+					key = "tier:" .. name, children = ids and categoryRows(ids, e.owner, profession) or nil, long = true }
 				known[name] = nil
 			end
-			for _, tier in ipairs(p.tiers or {}) do book(tier.name, tier.name, tier.rank .. " / " .. tier.max) end
+			for _, tier in ipairs(p.tiers or {}) do book(tier.name, tier.name, tier.rank .. " / " .. tier.max, tier.points) end
 			local others = {}
 			for name in pairs(known) do others[#others + 1] = name end
 			table.sort(others, function(a, b) return a > b end)   -- the unnamed one goes last
 			for _, name in ipairs(others) do book(name, name ~= "" and name or "Recipes", "") end
 			if not p.scanned then detail(tiers, "Recipes", "Open this profession's window on the character to record them") end
+			local points = ns.Knowledge(p)
 			rows[i] = {
-				ns.Name(e.owner), ("%d / %d"):format(p.rank or 0, p.max or 0), p.scanned and tostring(e.recipes) or "",
+				ns.Name(e.owner) .. (points > 0 and ("  |cffffd100%d knowledge|r"):format(points) or ""), ("%d / %d"):format(p.rank or 0, p.max or 0), p.scanned and tostring(e.recipes) or "",
 				e.concentration and ("%d / %d"):format(e.concentration, e.concentrationMax) or "",
 				char = e.owner, key = e.owner.guid, children = tiers[1] and function() return tiers end or nil,
 			}
@@ -321,13 +410,125 @@ local function professionChildren(list, profession)
 		return rows
 	end
 end
+-- Everything someone can make with what you own between you.
+local function readyRows()
+	local rows = {}
+	for id, recipe in pairs(ns.db.recipes) do
+		local _, times = ns.Materials(id)
+		local knows = times > 0 and ns.WhoKnows(id, recipe.prof) or {}
+		if knows[1] then
+			local list = {}
+			for i, char in ipairs(knows) do list[i] = { owner = char } end
+			rows[#rows + 1] = {
+				ns.RecipeName(id), { BreakUpLargeNumbers(times), times }, holders(list), key = id, find = recipe.prof, link = recipe.item,
+				section = { recipe.prof, 0 }, group = { recipe.tier or "Other", recipe.tier and 0 or 1 },
+				icon = recipe.item and recipe.item > 0 and C_Item.GetItemIconByID(recipe.item) or nil,
+				children = function()
+					local out = materialRows(id, function(m, owned) return { m.needed .. " x " .. m.name, "", owned } end)
+					addActions(out, id)
+					return out
+				end,
+			}
+		end
+	end
+	return rows
+end
+
+-- First crafts not done yet and recipes that can still raise someone's skill.
+local function worthRows()
+	local found, rows = {}, {}
+	for _, char in ipairs(ns.Characters()) do
+		for profession, todo in pairs(char.todo or {}) do
+			local function add(id, kind)
+				local recipe = ns.db.recipes[id]
+				if not recipe or not (char.recipes[profession] or {})[id] then return end
+				found[id] = found[id] or { first = {}, skill = {}, all = {}, recipe = recipe, prof = profession }
+				local entry, all = { owner = char }, found[id].all
+				table.insert(found[id][kind], entry)
+				if not all[#all] or all[#all].owner ~= char then all[#all + 1] = entry end
+			end
+			local ids = {}
+			for id in pairs(todo.first or {}) do ids[id] = true end
+			for id in pairs(todo.skill or {}) do ids[id] = true end
+			for id in pairs(ids) do
+				if todo.first and todo.first[id] then add(id, "first") end
+				if todo.skill and todo.skill[id] then add(id, "skill") end
+			end
+		end
+	end
+	for id, f in pairs(found) do
+		rows[#rows + 1] = {
+			ns.RecipeName(id), holders(f.first), holders(f.skill), key = id, find = f.prof, link = f.recipe.item,
+			section = { f.prof, 0 }, group = { f.recipe.tier or "Other", f.recipe.tier and 0 or 1 },
+			icon = f.recipe.item and f.recipe.item > 0 and C_Item.GetItemIconByID(f.recipe.item) or nil,
+			children = function()
+				local out = ownerRows(f.all, function(e) return worth(e.owner, f.prof, id) end)()
+				for _, row in ipairs(materialRows(id, function(m, owned) return { m.needed .. " x " .. m.name, owned } end)) do out[#out + 1] = row end
+				addActions(out, id)
+				return out
+			end,
+		}
+	end
+	return rows
+end
+
+local function shoppingRows()
+	local list, rows = ns.Shopping(), {}
+	for _, m in ipairs(list.materials) do
+		local owned = m.owned and BreakUpLargeNumbers(m.owned) or ""
+		rows[#rows + 1] = {
+			m.name, { BreakUpLargeNumbers(m.needed), m.needed }, { owned, m.owned or 0 },
+			{ not m.missing and "" or m.missing > 0 and ("|cffe0703a%s|r"):format(BreakUpLargeNumbers(m.missing)) or DO:format("Have them"), m.missing or 0 },
+			section = { "Materials", 1 }, key = "m" .. (m.item or m.name), link = m.item, icon = m.item and C_Item.GetItemIconByID(m.item) or nil,
+			children = m.item and function()
+				local out, recipe = {}, nil
+				for _, item in ipairs(m.ids) do
+					recipe = recipe or ns.RecipeForItem(item)
+					local _, owners = ns.CountItem(item)
+					for _, e in ipairs(owners) do
+						out[#out + 1] = { ns.Name(e.owner), "", BreakUpLargeNumbers(e.count), muted(e.places), link = item, char = e.owner.class and e.owner or nil }
+					end
+				end
+				local makers = recipe and ns.WhoKnows(recipe, ns.db.recipes[recipe].prof) or {}
+				if makers[1] then detail(out, "Can be made by", ns.NameList(makers, 4)) end
+				if not out[1] then detail(out, "Nobody has any", "") end
+				return out
+			end or nil,
+		}
+	end
+	for _, r in ipairs(list.recipes) do
+		local recipe = ns.db.recipes[r.id] or {}
+		local knows = recipe.prof and ns.WhoKnows(r.id, recipe.prof) or {}
+		rows[#rows + 1] = {
+			ns.RecipeName(r.id), { "x" .. r.times, r.times }, "", knows[1] and ns.NameList(knows, 2) or "",
+			section = { "Recipes", 2 }, key = "r" .. r.id, link = recipe.item, icon = recipe.item and recipe.item > 0 and C_Item.GetItemIconByID(recipe.item) or nil,
+			children = function()
+				local out = {}
+				addActions(out, r.id)
+				out[#out + 1] = { DO:format("Take it off the list"), "", "", "", click = function() ns.SetShopping(r.id, 0) end }
+				return out
+			end,
+		}
+	end
+	return rows
+end
+
 view({
 	key = "professions", title = "Professions", hint = "Search by profession or character",
 	columns = { { "Profession", 360 }, { "Skill", 130, "RIGHT" }, { "Recipes known", 140, "RIGHT" }, { "Concentration", 0, "RIGHT" } }, sort = 1,
 	modes = {
 		{ "Skills" },
 		{ "Known recipes", icons = true, closed = true, columns = { { "Recipe", 480 }, { "Known by", 0 } }, sort = 1, rows = function() return recipeRows(false) end },
-		{ "Missing recipes", icons = true, closed = true, columns = { { "Recipe", 480 }, { "Not known by", 0 } }, sort = 1, rows = function() return recipeRows(true) end },
+		{ "Missing recipes", icons = true, closed = true, columns = { { "Recipe", 300 }, { "Not known by", 170 }, { "Where to get it", 0 } }, sort = 1, rows = function() return recipeRows(true) end },
+		{ "Can make now", icons = true, closed = true, columns = { { "Recipe", 400 }, { "Times", 90, "RIGHT" }, { "Can be made by", 0 } }, sort = 1, rows = readyRows,
+			empty = "Nothing you know can be made with what you own. Open each profession's window once to record its recipes.",
+			footer = function() return "Counts materials on every character and bank, so some may need moving first" end },
+		{ "Worth making", icons = true, closed = true, columns = { { "Recipe", 400 }, { "First craft for", 200 }, { "Skill-up for", 0 } }, sort = 1, rows = worthRows,
+			empty = "No first crafts or skill-ups recorded. Open each profession's window to check for them.",
+			footer = function() return "As of the last time each profession's window was open" end },
+		{ "Shopping list", icons = true, columns = { { "Item", 360 }, { "Needed", 90, "RIGHT" }, { "Owned", 90, "RIGHT" }, { "Still to get", 0, "RIGHT" } }, sort = 1, rows = shoppingRows,
+			empty = "The shopping list is empty. Open a recipe on one of the other lists, then click Add to shopping list.",
+			footer = function() return "Crafting something takes it off the list" end },
 	},
 	rows = function()
 		local byName = {}
@@ -395,8 +596,59 @@ local function progress(rep)
 	local text = (rep.max or 0) > 0 and ("%s / %s"):format(BreakUpLargeNumbers(rep.cur), BreakUpLargeNumbers(rep.max)) or ""
 	return muted(text) .. (rep.reward and "  |cffffd100Reward waiting|r" or "")
 end
+local gainRows
+
+-- Reputation gained lately: today, yesterday, and the whole week including today.
+local function gainsOf(days, id)
+	local today, gains, any = ns.Today(), { 0, 0, 0 }, false
+	for day, factions in pairs(days or {}) do
+		local n, ago = factions[id], today - day
+		if n and ago >= 0 and ago < 7 then
+			any = true
+			gains[3] = gains[3] + n
+			if ago < 2 then gains[ago + 1] = gains[ago + 1] + n end
+		end
+	end
+	return any and gains or nil
+end
+
+local function gainCell(n)
+	if n == 0 then return { "", 0 } end
+	return { (n > 0 and "|cff52b788+%s|r" or "|cffe0703a-%s|r"):format(BreakUpLargeNumbers(math.abs(n))), n }
+end
+
+function gainRows()
+	local rows = {}
+	for id, info in pairs(ns.db.factions) do
+		local sum, list = { 0, 0, 0 }, {}
+		local function count(gains)
+			for i = 1, 3 do sum[i] = sum[i] + gains[i] end
+		end
+		local shared = info.wide and gainsOf(ns.db.repDays, id)
+		if shared then count(shared) end
+		for _, c in ipairs(not info.wide and ns.Characters() or {}) do
+			local gains = gainsOf(c.repDays, id)
+			if gains then
+				count(gains)
+				list[#list + 1] = { owner = c, gains = gains }
+			end
+		end
+		if shared or list[1] then
+			rows[#rows + 1] = {
+				info.name, gainCell(sum[1]), gainCell(sum[2]), gainCell(sum[3]), shared and muted("Whole account") or holders(list), key = id,
+				children = list[1] and ownerRows(list, function(e) return gainCell(e.gains[1]), gainCell(e.gains[2]), gainCell(e.gains[3]), "" end) or nil,
+			}
+		end
+	end
+	return rows
+end
+
 view({
 	key = "reputations", title = "Reputations", columns = { { "Faction", 330 }, { "Best standing", 200 }, { "Who", 0 } }, sort = 1, closed = "rest",
+	modes = {
+		{ "Standing" },
+		{ "Gained", empty = "No reputation gained in the last week, as far as Retinue has seen.\nIt counts from the first time you log in with this version.", columns = { { "Faction", 330 }, { "Today", 110, "RIGHT" }, { "Yesterday", 110, "RIGHT" }, { "7 days", 110, "RIGHT" }, { "Who", 0 } }, sort = 1, rows = function() return gainRows() end },
+	},
 	rows = function()
 		local rows, sectionOf = {}, sections(ns.db.factions)
 		for id, info in pairs(ns.db.factions) do
@@ -535,6 +787,32 @@ local function cycle(key, values, after)
 end
 
 view({
+	key = "nodes", title = "Gathering", hint = "Search by zone or node", columns = { { "Zone", 360 }, { "Herbs", 110, "RIGHT" }, { "Ore", 110, "RIGHT" }, { "Last gathered", 0, "RIGHT" } }, sort = 1,
+	empty = "Nothing gathered yet. Pick a herb or mine some ore, and it will be listed here\nand shown on the world map.",
+	rows = function()
+		local rows = {}
+		for map, nodes in pairs(ns.db.nodes) do
+			local count, last, names = { herb = 0, ore = 0 }, 0, {}
+			for i, node in ipairs(nodes) do
+				count[node.kind] = count[node.kind] + 1
+				last = math.max(last, node.last)
+				names[i] = node.name
+			end
+			local zone = ns.MapName(map)
+			if nodes[1] then
+				rows[#rows + 1] = {
+					zone, { count.herb > 0 and tostring(count.herb) or "", count.herb }, { count.ore > 0 and tostring(count.ore) or "", count.ore }, { ns.Ago(last), last },
+					key = map, find = table.concat(names, " "),
+					inside = { title = zone, kind = "map", draw = function(canvas) ns.DrawNodeMap(canvas, map) end },
+				}
+			end
+		end
+		return rows
+	end,
+	footer = function() return "Click a zone to see its map" end,
+})
+
+view({
 	key = "errors", title = "Errors", columns = { { "Addon", 150 }, { "Error", 480 }, { "Times", 60, "RIGHT" }, { "First seen", 0 } },
 	empty = "No errors. That's good news.",
 	rows = function()
@@ -566,11 +844,13 @@ view({
 		local o = ns.options
 		local function onOff(key) return o[key] and "|cff52b788On|r" or "|cff7f909bOff|r" end
 		local REPAIR = { off = "|cff7f909bOff|r", own = "|cff52b788Own gold|r", guild = "|cff52b788Guild first|r" }
+		local NODES = { all = "|cff52b788Herbs and ore|r", herb = "|cff52b788Herbs|r", ore = "|cff52b788Ore|r", off = "|cff7f909bOff|r" }
 		local POSITION = { game = "Game's choice", world = "|cff52b788Mouse, world|r", all = "|cff52b788Mouse, all|r" }
 		local groups = {
 			{ "Tooltips", {
 				{ "Item counts", onOff("tooltipCounts"), muted("Shows who has an item, and where"), click = toggle("tooltipCounts") },
 				{ "Recipe details", onOff("tooltipRecipes"), muted("Shows who knows a recipe or can craft an item"), click = toggle("tooltipRecipes") },
+				{ "Shopping list", onOff("tooltipShopping"), muted("Shows how many more your shopping list needs"), click = toggle("tooltipShopping") },
 				{ "Appearances", onOff("tooltipAppearance"), muted("Shows whether you've collected an item's look"), click = toggle("tooltipAppearance") },
 				{ "Players and creatures", onOff("unitTooltips"), muted("Class colors, item level, target, rating, mount"), click = toggle("unitTooltips") },
 				{ "Position", POSITION[o.tooltipPosition], muted("Puts tooltips at the mouse, for the world or everything"), click = cycle("tooltipPosition", { "game", "world", "all" }) },
@@ -584,6 +864,7 @@ view({
 			} },
 			{ "Getting around", {
 				{ "Waypoints and arrow", onOff("waypoints"), muted("/way 45 63 adds one; right-click the arrow for more"), click = toggle("waypoints", function() ns.UpdateWaypoints() end) },
+				{ "Gathering on the map", NODES[o.mapNodes], muted("Shows places you've gathered on the world map"), click = cycle("mapNodes", { "all", "herb", "ore", "off" }) },
 			} },
 			{ "Retinue", {
 				{ "Login summary", onOff("loginAlerts"), muted("Lists expiring mail, vaults and cooldowns in chat"), click = toggle("loginAlerts") },

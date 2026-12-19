@@ -156,6 +156,59 @@ local function specOfCode(code)
 	return math.floor(value / 256)
 end
 
+-- A spec's tree is the same for everyone, so it's kept once: where each talent sits, its choices
+-- and what it leads to. Characters only record which ones they have.
+local function readTree(config, spec)
+	local treeID = C_ClassTalents.GetTraitTreeForSpec(spec)
+	local ids = treeID and C_Traits.GetTreeNodes(treeID)
+	if not ids then return end
+	local patch, tree, picks, chosen = select(4, GetBuildInfo()), ns.db.trees[spec], {}, {}
+	if not tree or tree.patch ~= patch then tree = { patch = patch, nodes = {} } end
+	-- Class and spec talents are paid for with different points, in that order.
+	local points = C_Traits.GetTreeCurrencyInfo(config, treeID, false) or {}
+	for _, id in ipairs(ids) do
+		local info = C_Traits.GetNodeInfo(config, id)
+		if info and info.isVisible and info.type ~= Enum.TraitNodeType.SubTreeSelection then
+			local node = { x = info.posX, y = info.posY, max = info.maxRanks, sub = info.subTreeID, to = {}, e = {} }
+			if info.type == Enum.TraitNodeType.Selection then
+				node.kind = "choice"
+			elseif info.type == Enum.TraitNodeType.Tiered then
+				node.kind, node.max = "tiers", info.totalMaxRanks
+			end
+			local cost = C_Traits.GetNodeCost(config, id)
+			cost = cost and cost[1] and cost[1].ID
+			for side = 1, 2 do
+				if cost and points[side] and points[side].traitCurrencyID == cost then node.side = side end
+			end
+			for _, edge in ipairs(info.visibleEdges) do node.to[#node.to + 1] = edge.targetNode end
+			for _, entryID in ipairs(info.entryIDs) do
+				local entry = C_Traits.GetEntryInfo(config, entryID)
+				local talent = entry and entry.definitionID and C_Traits.GetDefinitionInfo(entry.definitionID)
+				if talent then
+					local spell, icon, name = talent.spellID, talent.overrideIcon, talent.overrideName
+					if spell and not icon then
+						local now, original = C_Spell.GetSpellTexture(spell)
+						icon = original or now
+					end
+					if not name or name == "" then name = spell and C_Spell.GetSpellName(spell) end
+					node.e[#node.e + 1] = { id = entryID, spell = spell, icon = icon, name = name, max = entry.maxRanks }
+					node.round = node.round or entry.type == Enum.TraitNodeEntryType.SpendCircle or nil
+				end
+			end
+			if node.e[1] then
+				tree.nodes[id] = node
+				if info.activeRank > 0 then
+					picks[id] = info.currentRank
+					chosen[id] = node.kind == "choice" and info.activeEntry and info.activeEntry.entryID or nil
+				end
+			end
+		end
+	end
+	if not next(tree.nodes) then return end
+	ns.db.trees[spec] = tree
+	return picks, chosen
+end
+
 ns.Collector("talents", {
 	"TRAIT_CONFIG_UPDATED", "ACTIVE_COMBAT_CONFIG_CHANGED", "SELECTED_LOADOUT_CHANGED", "PLAYER_SPECIALIZATION_CHANGED",
 	"PLAYER_PVP_TALENT_UPDATE",
@@ -172,7 +225,9 @@ ns.Collector("talents", {
 	local info = saved and C_Traits.GetConfigInfo(saved)
 	local tree = C_ClassTalents.GetActiveHeroTalentSpec()
 	local hero = tree and C_Traits.GetSubTreeInfo(config, tree)
+	local picks, chosen = readTree(config, spec)
 	me.build = {
+		picks = picks, chosen = chosen, heroID = tree,
 		spec = spec, specName = specName, name = info and info.name or nil, code = code, hero = hero and hero.name or nil,
 		pvp = C_SpecializationInfo.GetAllSelectedPvpTalentIDs(), patch = select(4, GetBuildInfo()),
 	}
@@ -400,10 +455,15 @@ local function refineStanding(id, rep)
 	local friend = C_GossipInfo.GetFriendshipReputation(id)
 	if friend and (friend.friendshipFactionID or 0) > 0 then
 		rep.label, rep.rank = friend.reaction, friend.standing
+		rep.kind, rep.total = "friend", friend.standing
 		rep.cur = friend.standing - (friend.reactionThreshold or 0)
 		rep.max = friend.nextThreshold and friend.nextThreshold - friend.reactionThreshold or 0
 	elseif C_Reputation.IsMajorFaction(id) then
 		local major = C_MajorFactions.GetMajorFactionData(id)
+		rep.kind, rep.total = nil, nil
+		if major and major.renownLevel > 0 then
+			rep.kind, rep.total = "renown", major.renownLevel * major.renownLevelThreshold + major.renownReputationEarned
+		end
 		if major then
 			rep.label, rep.rank = "Renown " .. major.renownLevel, 100 + major.renownLevel
 			rep.cur, rep.max = major.renownReputationEarned, major.renownLevelThreshold
@@ -411,11 +471,35 @@ local function refineStanding(id, rep)
 	end
 	if C_Reputation.IsFactionParagon(id) then
 		local value, threshold, _, pending = C_Reputation.GetFactionParagonInfo(id)
+		rep.kind, rep.total = value and "paragon", value
 		if value and threshold and threshold > 0 then
 			rep.cur, rep.max, rep.reward = value % threshold, threshold, pending or nil
 		end
 	end
 	return rep
+end
+
+-- Daily gains: { [day] = { [faction] = amount } }, for the last week. A day runs from one daily
+-- reset to the next. Gains are the difference between two looks at a faction's running total.
+-- Totals of different kinds can't be compared, so a change of kind (say, from exalted to paragon)
+-- starts again, and so does a total the game hasn't loaded yet.
+local function addGain(days, id, old, rep)
+	if not rep.total then
+		rep.total, rep.kind = old and old.total, old and old.kind
+		return
+	end
+	if not old or not old.total or old.kind ~= rep.kind then return end
+	local gain = rep.total - old.total
+	if gain == 0 or (gain < 0 and rep.kind ~= "rep") then return end   -- only plain standing can be lost
+	local today = ns.Today()
+	days[today] = days[today] or {}
+	days[today][id] = (days[today][id] or 0) + gain
+end
+
+local function dropOldDays(days)
+	for day in pairs(days) do
+		if day <= ns.Today() - 7 then days[day] = nil end
+	end
 end
 
 ns.Collector("reputations", { "UPDATE_FACTION", "MAJOR_FACTION_RENOWN_LEVEL_CHANGED" }, { login = true }, function(me, db)
@@ -427,14 +511,25 @@ ns.Collector("reputations", { "UPDATE_FACTION", "MAJOR_FACTION_RENOWN_LEVEL_CHAN
 			if f.isHeader and not f.isChild then group, order = f.name, i end
 			if (f.factionID or 0) > 0 and (not f.isHeader or f.isHeaderWithRep) then
 				local low = f.currentReactionThreshold
-				db.factions[f.factionID] = { name = f.name, wide = f.isAccountWide or nil, group = group, order = order }
-				found[f.factionID] = refineStanding(f.factionID, {
+				local id, known = f.factionID, db.factions[f.factionID]
+				local rep = refineStanding(id, {
 					rank = f.reaction, cur = f.currentStanding - low, max = f.nextReactionThreshold - low,
+					kind = "rep", total = f.currentStanding,
 				})
+				found[id] = rep
+				db.factions[id] = { name = f.name, wide = f.isAccountWide or nil, group = group, order = order }
+				if f.isAccountWide then   -- counted once, whoever earned it
+					addGain(db.repDays, id, known, rep)
+					db.factions[id].total, db.factions[id].kind = rep.total, rep.kind
+				else
+					addGain(me.repDays, id, me.reps[id], rep)
+				end
 			end
 		end
 	end
 	me.reps = keepHidden(me.reps, found, collapsed)
+	dropOldDays(me.repDays)
+	dropOldDays(db.repDays)
 end)
 
 ---------------------------------------------------------------------------------------------
@@ -459,7 +554,7 @@ ns.Collector("professions", { "SKILL_LINES_CHANGED" }, { login = true }, functio
 	end)
 	if not next(found) then return end   -- more likely not loaded yet than all unlearned
 	me.profs = found
-	for _, records in ipairs({ me.recipes, me.concentration or {} }) do   -- unlearned a profession
+	for _, records in ipairs({ me.recipes, me.concentration or {}, me.todo or {} }) do   -- unlearned a profession
 		for name in pairs(records) do
 			if not found[name] then records[name] = nil end
 		end
@@ -487,13 +582,31 @@ local function materials(schematic)
 	return list[1] and list or nil
 end
 
--- list: { { id =, name =, item =, tier = expansion, mats =, cooldown = seconds or nil }, ... }
+-- The game's note on where a recipe comes from, as plain lines. Prices carry small pictures of coins.
+local asked = {}   -- once each session is enough
+local COINS = { GOLD = "g ", SILVER = "s ", COPPER = "c " }
+local function sourceOf(id)
+	local text = C_TradeSkillUI.GetRecipeSourceText(id)
+	if not text then return nil end
+	text = text:gsub("|T(.-)|t", function(path) return COINS[path:upper():match("UI%-(%u+)ICON")] or "" end)
+	text = text:gsub("|A.-|a", ""):gsub("|H.-|h(.-)|h", "%1"):gsub("|n", "\n"):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|cn[^:]*:", ""):gsub("|r", "")
+	local lines = {}
+	for line in text:gmatch("[^\r\n]+") do
+		line = strtrim(line)
+		if line ~= "" then lines[#lines + 1] = line end
+	end
+	text = table.concat(lines, "\n")
+	if #text > 300 then text = text:sub(1, 300):gsub("[\192-\255][\128-\191]*$", "") end   -- not cut in the middle of a letter
+	return text ~= "" and text or nil
+end
+
+-- list: { { id =, name =, item =, tier = expansion, cat = category, order = its place, mats =, cooldown = seconds or nil }, ... }
 local function saveRecipes(me, db, profession, list)
 	local known = {}
 	for _, r in ipairs(list) do
 		known[r.id] = true
 		local old = db.recipes[r.id]
-		db.recipes[r.id] = { name = r.name, prof = profession, item = r.item or (old and old.item), tier = r.tier, mats = r.mats }
+		db.recipes[r.id] = { name = r.name, prof = profession, item = r.item or (old and old.item), tier = r.tier, mats = r.mats, cat = r.cat, order = r.order }
 		me.cooldowns[r.id] = r.cooldown and r.cooldown > 0 and GetServerTime() + math.floor(r.cooldown) or nil
 	end
 	me.recipes[profession] = known
@@ -501,7 +614,7 @@ local function saveRecipes(me, db, profession, list)
 	me.profs[profession].scanned = GetServerTime()
 end
 
-ns.Collector("recipes", { "TRADE_SKILL_LIST_UPDATE", "NEW_RECIPE_LEARNED" }, {}, function(me, db)
+ns.Collector("recipes", { "TRADE_SKILL_LIST_UPDATE", "NEW_RECIPE_LEARNED", "TRADE_SKILL_ITEM_CRAFTED_RESULT" }, {}, function(me, db)
 	if not C_TradeSkillUI.IsTradeSkillReady() or C_TradeSkillUI.IsTradeSkillLinked()
 		or C_TradeSkillUI.IsTradeSkillGuild() or C_TradeSkillUI.IsNPCCrafting() then return end
 	local base, profession = C_TradeSkillUI.GetBaseProfessionInfo(), nil
@@ -510,10 +623,18 @@ ns.Collector("recipes", { "TRADE_SKILL_LIST_UPDATE", "NEW_RECIPE_LEARNED" }, {},
 	end)
 	if not profession or not me.profs[profession] then return end
 
-	local list, all = {}, {}
+	local list, all, todo = {}, {}, { first = {}, skill = {} }
 	for _, id in ipairs(C_TradeSkillUI.GetAllRecipeIDs()) do
 		local info = C_TradeSkillUI.GetRecipeInfo(id)
+		if info and not info.isDummyRecipe and not asked[id] then
+			asked[id] = true
+			db.sources[id] = sourceOf(id) or db.sources[id]
+		end
 		if info and info.learned then
+			if info.firstCraft then todo.first[id] = true end
+			if info.canSkillUp and info.relativeDifficulty and info.relativeDifficulty < Enum.TradeskillRelativeDifficulty.Trivial then
+				todo.skill[id] = info.relativeDifficulty
+			end
 			local old = db.recipes[id] or {}
 			local item, mats, tier = old.item, old.mats, old.tier
 			if not item or not mats then
@@ -524,18 +645,25 @@ ns.Collector("recipes", { "TRADE_SKILL_LIST_UPDATE", "NEW_RECIPE_LEARNED" }, {},
 				local line = C_TradeSkillUI.GetProfessionInfoByRecipeID(id)
 				tier = line and line.expansionName ~= "" and line.expansionName or nil
 			end
-			list[#list + 1] = { id = id, name = info.name, item = item, tier = tier, mats = mats, cooldown = C_TradeSkillUI.GetRecipeCooldown(id) }
+			local cat, order = old.cat, old.order
+			if not cat and info.categoryID then
+				local category = C_TradeSkillUI.GetCategoryInfo(info.categoryID)
+				if category then cat, order = category.name, category.uiOrder end
+			end
+			list[#list + 1] = { id = id, name = info.name, item = item, tier = tier, mats = mats, cat = cat, order = order, cooldown = C_TradeSkillUI.GetRecipeCooldown(id) }
 		end
 		if info and not info.isDummyRecipe then all[#all + 1] = id end
 	end
 	if #all == 0 then return end
 	saveRecipes(me, db, profession, list)
+	me.todo = me.todo or {}
+	me.todo[profession] = todo
 	db.catalog[profession] = all   -- lets the Missing view list recipes nobody knows yet
 
 	local tiers = {}
 	for _, child in ipairs(C_TradeSkillUI.GetChildProfessionInfos() or {}) do
 		if (child.maxSkillLevel or 0) > 0 then
-			tiers[#tiers + 1] = { name = child.expansionName or child.professionName, rank = child.skillLevel, max = child.maxSkillLevel }
+			tiers[#tiers + 1] = { name = child.expansionName or child.professionName, rank = child.skillLevel, max = child.maxSkillLevel, line = child.professionID }
 			local currency = C_TradeSkillUI.GetConcentrationCurrencyID(child.professionID)
 			if currency and currency > 0 then
 				me.concentration = me.concentration or {}
@@ -545,6 +673,19 @@ ns.Collector("recipes", { "TRADE_SKILL_LIST_UPDATE", "NEW_RECIPE_LEARNED" }, {},
 		end
 	end
 	me.profs[profession].tiers = tiers
+	ns.Mark("knowledge")
+end)
+
+-- Knowledge points not spent yet. Once a profession's window has been opened, its window isn't needed.
+ns.Collector("knowledge", { "TRAIT_TREE_CURRENCY_INFO_UPDATED", "SKILL_LINE_SPECS_RANKS_CHANGED", "SKILL_LINE_SPECS_UNLOCKED" }, { login = true }, function(me)
+	for _, p in pairs(me.profs) do
+		for _, tier in ipairs(p.tiers or {}) do
+			if tier.line and C_ProfSpecs.SkillLineHasSpecialization(tier.line) then
+				local points = C_ProfSpecs.GetCurrencyInfoForSkillLine(tier.line)
+				if points then tier.points = points.numAvailable end
+			end
+		end
+	end
 end)
 
 ---------------------------------------------------------------------------------------------
@@ -566,7 +707,7 @@ ns.Collector("lockouts", { "UPDATE_INSTANCE_INFO" }, {}, function(me)
 end)
 ns.On("CHALLENGE_MODE_COMPLETED", function() C_Timer.After(3, function() ns.Mark("weekly") end) end)
 for _, event in ipairs({ "BOSS_KILL", "ENCOUNTER_END" }) do
-	ns.On(event, function() C_Timer.After(5, RequestRaidInfo) end)
+	ns.On(event, function() C_Timer.After(5, function() RequestRaidInfo() end) end)   -- wrapped, because timers refuse the game's own functions
 end
 
 ns.Collector("weekly", { "WEEKLY_REWARDS_UPDATE", "CHALLENGE_MODE_MAPS_UPDATE", "BAG_UPDATE_DELAYED" }, { login = true }, function(me)

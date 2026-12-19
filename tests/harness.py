@@ -31,6 +31,19 @@ world.recipes = { { id = 18405, name = "Runecloth Bag", item = 14046 }, { id = 1
 world.locks = { { name = "The Voidspire", reset = 200000, done = 3 }, { name = "Old Raid", reset = 0, done = 0 } }
 world.vault = { { type = 1, index = 1, threshold = 1, progress = 4, level = 10 }, { type = 1, index = 2, threshold = 4, progress = 4, level = 8 }, { type = 1, index = 3, threshold = 8, progress = 4, level = 0 }, { type = 3, index = 1, threshold = 2, progress = 1, level = 0 } }
 world.key = 12
+-- Talents: 1x class, 2x spec, 3x and 4x the two hero trees. 10 is free, so it has no cost.
+world.talents = {
+	[10] = { x = 1800, y = 1200, rank = 1, to = { 11, 12 } },
+	[11] = { x = 1200, y = 1800, rank = 2, max = 2, cost = 11, round = true, to = { 13 } },
+	[12] = { x = 2400, y = 1800, cost = 11, round = true },
+	[13] = { x = 1200, y = 2400, rank = 1, cost = 11, type = 2, entries = 2, pick = 2 },
+	[14] = { x = 2400, y = 2400, cost = 11, type = 2, entries = 2 },
+	[20] = { x = 10200, y = 1200, rank = 1, cost = 12, to = { 21 } },
+	[21] = { x = 10200, y = 1800, rank = 3, max = 2, total = 4, entries = 2, type = 1, cost = 12 },
+	[22] = { x = 10800, y = 1800, cost = 12, hidden = true },
+	[30] = { x = 7000, y = 900, rank = 1, sub = 39 }, [40] = { x = 7000, y = 900, sub = 40 },
+	[50] = { x = 100, y = 100, type = 3, rank = 1 },
+}
 -- Codes start the way the game writes them: version 2, then spec 62 (C4DA) or 63 (C8DA).
 world.loadouts = { [900] = { spec = 62, code = "C4DAactive" }, [901] = { spec = 62, name = "Raid", code = "C4DAraid" }, [902] = { spec = 63, name = "Frost keys", code = "C8DAfrost" } }
 """

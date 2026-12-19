@@ -2,7 +2,7 @@
 
 Retinue remembers what each of your characters has and is doing, so you can look it up without
 logging in to them. It does the job Altoholic does, and adds a few everyday conveniences so you need
-fewer addons overall. It's one small addon: eleven Lua files, no libraries, no network use. It's for
+fewer addons overall. It's one small addon: twelve Lua files, no libraries, no network use. It's for
 Retail only.
 
 **This is an early test build.** It loads and records characters in the game, but most features have only
@@ -20,25 +20,30 @@ for how to install it and what to check.
 - **Characters.** Level, item level, spec, gold, rested XP and when you last played each one, with totals.
   Opens to time played, bag space, location and more. Rested XP is estimated for characters who are
   logged out.
-- **Items.** Search everything you own: bags, banks, mail, auctions, worn gear, the Warband bank and
-  guild banks. Grouped by type; each item opens to who has it and where.
+- **Items.** Search everything in your bags, banks, mail, auctions, the Warband bank and guild banks. Each
+  character opens to their bags, bank, mail and auctions, and each of those to its items. Choose **By item**
+  at the top for totals across everyone.
 - **Gear.** Each character's item level and lowest piece, opening to everything they're wearing.
-- **Talents.** The build each character is using, with an import code to copy and use on any character
-  of the same class.
-- **Professions.** Each profession opens to the characters who have it, with skill, recipes known and
-  concentration. A character opens to each expansion, an expansion to its recipes, and a recipe to its
-  materials, with how many you own everywhere. Also lists every recipe someone knows, and every recipe
-  someone is missing.
+- **Talents.** The build each character is using. Click one to see its whole talent tree, with ranks, choices and
+  the game's own descriptions, and an import code to use on any character of the same class.
+- **Professions.** Each profession opens to the characters who have it, with skill, recipes known, concentration and
+  knowledge to spend. A character opens to each expansion, then the game's own categories, then recipes. A
+  recipe opens to its materials, with how many you own everywhere.
+- **Recipes.** Choose a list at the top of the Professions page: **Known recipes**, **Missing recipes** and where to
+  get them, what you **can make now** with everything you own, and what's **worth making** for a first craft or skill.
+- **Shopping list.** Open a recipe and click **Add to shopping list**. Retinue adds up the materials, shows who has
+  them and how many are still to get, and takes recipes off as you craft them.
 - **Currencies.** The ones you can transfer between your characters, with totals and who has them.
-- **Reputations.** The best standing, and who has it. Includes renown,
-  friendships and paragon rewards.
+- **Gathering.** Every place you've picked herbs or mined ore, on the game's world map, and on a map of each zone in Retinue.
+- **Reputations.** The best standing, who has it, and what each character gained today, yesterday and over
+  7 days. Includes renown, friendships and paragon rewards.
 - **Weekly.** Great Vault progress, keystone and rating. After the weekly reset, it shows who
   has a reward waiting.
 - **Timers.** Mail, auctions, bids, raid lockouts, crafting cooldowns and concentration, soonest first.
 - **Tooltips.** Point at an item to see who has it and where, who knows a recipe, who can craft it, and whether
   you've collected its appearance.
-- **Login summary.** A line in chat if mail is about to expire, a vault is waiting or a crafting
-  cooldown is ready.
+- **Login summary.** A line in chat if mail is about to expire, a vault is waiting, a crafting
+  cooldown is ready, or a character has profession knowledge to spend.
 - **Groups and filters.** Put characters in groups such as Bankers, hide ones you don't play, or show
   only this realm. The filter applies to tooltips as well.
 - **More than one account.** Export your characters as text and import them on another account.
@@ -92,6 +97,16 @@ mine`. `#1234` works as a zone too, if you know the map's number.
 If a zone name is shared, such as Nagrand, Retinue picks the one you're in, or the newest. Check the zone's
 coordinates on the map, or use its `#` number to be sure.
 
+### Gathering nodes
+
+Gather a herb or mine some ore, and Retinue remembers the place. The places show as small icons on the game's
+world map, with a green edge for herbs and orange for ore. To see them in Retinue, open **Gathering** and click a
+zone for its map. Point at an icon for details, or click it to point the arrow at it. All your characters share the
+same places.
+
+It starts empty and holds only what you've gathered yourself. Choose herbs, ore, both or neither under
+**Options → Gathering on the map**. To clear a zone, open it under **Gathering** and click **Forget this zone**.
+
 ### Error log
 
 The **Errors** page lists errors from any addon, not just Retinue, and which addon caused each one. Click an
@@ -119,14 +134,14 @@ repair or move the tooltip.
 | **Postal** | Picking your own characters as recipients. The game's own **Open All Mail** button does the rest | Its other mail tools |
 | **AlreadyKnown** | Tinting known items | Choosing the color |
 | **TomTom** | `/way`, pasted lists, the arrow and one map pin | Icons for every waypoint at once, arrival time, the coordinates display, and other addons that send waypoints straight to TomTom |
+| **SexyReputation** | Reputation gained today, yesterday and over 7 days, for each character | Its older history |
+| **GatherMate2** | Places you've gathered herbs and ore, on the world map | Icons on the minimap, downloaded data, fishing pools, treasures and other kinds of node |
 | **BugSack and BugGrabber** | A log of errors from every addon, with notices. Turn off both, because BugGrabber takes errors before Retinue sees them | Sounds, and sending errors to other players |
 
 **Planned, not built yet**
 
 | Version | Feature | Could replace |
 |---|---|---|
-| 0.3 | Reputation gained each day | SexyReputation |
-| 0.4 | A map of gathering nodes you've found, without downloaded data | GatherMate2 |
 | Undecided | Selected small features | Plumber |
 | Undecided | Auction prices in tooltips | Part of Auctionator |
 
@@ -163,13 +178,14 @@ list and profession windows to record those.
 ## How it's built
 
 There is one idea: collectors write records, views read them, and nothing else passes between them.
-The helpers stand apart. They act on the game, and never write to the records. Waypoints keep their own list.
+The helpers stand apart. They act on the game, and never write to the records. Waypoints and
+gathering places keep their own lists.
 
 ```
 game events → Collect.lua → RetinueDB → Query.lua → Views.lua → Window.lua
                                                   → Tooltip.lua
 
-game windows, map, units → Helpers.lua, Waypoints.lua, Units.lua
+game windows, map, units → Helpers.lua, Waypoints.lua, Nodes.lua, Units.lua
 
 errors from any addon → Errors.lua → Views.lua
 ```
@@ -182,9 +198,11 @@ errors from any addon → Errors.lua → Views.lua
 | `Share.lua` | Export, import, and the schema that documents every saved field |
 | `Views.lua` | Describes each page as columns and rows |
 | `Window.lua` | Draws, searches and sorts any page |
+| `Trees.lua` | Draws a talent tree inside the window |
 | `Tooltip.lua` | Adds lines to item tooltips |
 | `Helpers.lua` | Merchants, mail recipients, known items and tooltip position |
 | `Waypoints.lua` | `/way`, the list of waypoints and the arrow |
+| `Nodes.lua` | Places you've gathered, and their icons on the map |
 | `Units.lua` | Player and creature tooltips |
 | `Errors.lua` | The log of errors from any addon |
 
@@ -226,6 +244,9 @@ the simulation assumes, which is what [TESTING.md](TESTING.md) is for.
   can't point the way there, or to another continent.
 - **Materials are the required ones.** Optional and finishing materials aren't listed. All qualities of a
   material count together. Materials show only for recipes someone knows.
+- **Reputation gains start when you install this version.** They count the change since Retinue last looked, by
+  the daily reset. The first points into a new paragon track may be missed.
+- **A gathering place is where you stood**, so it can be a few yards off.
 - **English only.** Names that come from the game appear in your language; Retinue's own text doesn't.
 - **Bid times are upper limits.** The game only gives a range for auctions you've bid on.
 - **Rested XP is an estimate** based on the normal rates, so it's off for anything that changes them.

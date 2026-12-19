@@ -6,6 +6,7 @@ The positions, sizes, colours and text come from the addon itself. Fonts and the
 parts (icons, scroll bar, search box) are stand-ins, so this is a sketch, not a screenshot.
 The characters are invented.
 """
+import colorsys
 import re
 import sys
 from pathlib import Path
@@ -51,22 +52,69 @@ world.items[19019].quality = 5
 local book = {}
 for i, r in ipairs({ { "Arcanoweave Bandage", 239656, 4 }, { "Bright Linen Bag", 239656, 12, 238371, 2 }, { "Sunfire Robe", 238371, 8, 239656, 20 }, { "Weavercloth Hood", 2589, 10, tier = "The War Within" }, { "Azureweave Bag", 2589, 6, tier = "Dragonflight" } }) do
 	book[90000 + i] = true
-	db.recipes[90000 + i] = { name = r[1], prof = "Tailoring", tier = r.tier or "Midnight", mats = { { r[2], n = r[3] }, r[4] and { r[4], n = r[5] } or nil } }
+	db.recipes[90000 + i] = { name = r[1], prof = "Tailoring", tier = r.tier or "Midnight", cat = i == 1 and "Consumables" or i == 2 and "Bags" or "Garments", order = i, mats = { { r[2], n = r[3] }, r[4] and { r[4], n = r[5] } or nil } }
 end
 db.chars["Player-1-1002"].recipes.Tailoring = book
 db.chars["Player-1-1002"].profs.Tailoring.tiers = { { name = "Midnight", rank = 92, max = 100 }, { name = "The War Within", rank = 100, max = 100 }, { name = "Dragonflight", rank = 71, max = 100 } }
 ns.me.capped, ns.me.level, ns.me.weekly = true, 90, ns.me.weekly
 db.banks.warband = { name = "Warband bank", money = 250000000, store = { bank = { size = 98, free = 20, items = { [2589] = 400, [251285] = 220 } } }, seen = 1 }
+-- A tree about the size of a real one: ten rows each for class and spec, and five for the hero.
+local nodes, picks, chosen = {}, {}, {}
+local function grow(first, left, rows, side, sub, taken)
+	local above, id = {}, first
+	for row, columns in ipairs(rows) do
+		local here = {}
+		for _, column in ipairs(columns) do
+			local choice, pick = (id % 7 == 3) and "choice" or nil, (id * 5) % 11 < taken
+			local max = not choice and id % 4 == 1 and 2 or 1
+			nodes[id] = { x = left + column * 600, y = 1200 + row * 600, max = max, side = side, sub = sub, kind = choice, round = id % 3 ~= 0 or nil, to = {},
+				e = { { id = id * 10 + 1, name = "Talent " .. id, icon = 1000 + id * 13, max = max }, choice and { id = id * 10 + 2, name = "Other", icon = 1500 + id * 7, max = 1 } or nil } }
+			if pick then picks[id] = max if choice then chosen[id] = id * 10 + 1 end end
+			for _, up in ipairs(above) do if math.abs(up[2] - column) <= 1 then table.insert(nodes[up[1]].to, id) end end
+			here[#here + 1] = { id, column }
+			id = id + 1
+		end
+		above = here
+	end
+end
+local big = { { 2, 4, 6 }, { 1, 3, 5, 7 }, { 0, 2, 4, 6, 8 }, { 1, 3, 4, 5, 7 }, { 0, 2, 4, 6, 8 }, { 1, 3, 5, 7 }, { 0, 2, 4, 6, 8 }, { 1, 3, 4, 5, 7 }, { 0, 2, 4, 6, 8 }, { 2, 4, 6 } }
+grow(100, 1800, big, 1, nil, 7)
+grow(200, 9000, big, 2, nil, 7)
+grow(300, 7000, { { 1 }, { 0, 1, 2 }, { 0, 1, 2 }, { 0, 1, 2 }, { 1 } }, nil, 39, 99)
+db.trees[62] = { patch = 120107, nodes = nodes }
+local build = ns.me.build
+build.picks, build.chosen, build.heroID = picks, chosen, 39
+build.code = "C4DA" .. ("AAAzMzMjZmZmBGzMLzMmZMDAAAAAAAAAwsNzMzMDzyMzMjZmx"):rep(2) .. "AAYmZGYDMG"
+for day, gains in pairs({ [0] = { [2600] = 650, [2640] = 150 }, [1] = { [2600] = 1200 }, [4] = { [2640] = 475 } }) do ns.me.repDays[ns.Today() - day] = gains end
+db.chars["Player-1-1002"].repDays = { [ns.Today()] = { [2600] = 300 } }
+db.nodes = { [1] = {
+	{ x = 0.412, y = 0.553, kind = "herb", name = "Wild Argentleaf", item = 251285, count = 4, last = W.now - 3000 }, { x = 0.587, y = 0.318, kind = "herb", name = "Lush Tranquility Bloom", item = 251283, count = 1, last = W.now - 90000 },
+	{ x = 0.725, y = 0.64, kind = "ore", name = "Refulgent Copper", item = 237364, count = 2, last = W.now - 7200 } }, [4] = { { x = 0.3, y = 0.3, kind = "ore", name = "Rich Refulgent Copper", item = 237364, count = 1, last = W.now - 200000 } } }
 ns.Touch()
 """
 # Lines to click on each page first, so the pictures show rows opened. Counted from 1, in order.
-OPEN = {"characters": [2], "items": [1, 5], "gear": [1], "talents": [1], "professions": [9, 10, 11, 13], "currencies": [2, 8], "weekly": [2]}
+OPEN = {"characters": [2], "items": [2, 4, 3], "gear": [1], "talents": [1], "professions": [9, 10, 11, 13, 14], "currencies": [2, 8], "weekly": [2], "nodes": []}
 
 FONT = next(p for p in ("/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf") if Path(p).exists())
 SIZES = {"GameFontHighlightLarge": 16, "GameFontNormalLarge": 16, "GameFontHighlightSmall": 10}
 COLORS = {"GameFontNormalLarge": (255, 209, 0), "GameFontDisable": (128, 128, 128)}
 LAYERS = {"BACKGROUND": 0, "BORDER": 1, "ARTWORK": 2, "OVERLAY": 3}
 SCALE = 2
+
+
+def scale_of(w):
+    return (w.scale or 1) * (scale_of(w.parent) if w.parent else 1)
+
+
+def clipped(w, box, cache):
+    """Cuts a box down to the frames around it that clip what's inside them."""
+    parent = w.parent
+    while parent:
+        if parent.clips:
+            l, t, r, b = rect(parent, cache)
+            box = (max(box[0], l), max(box[1], t), min(box[2], r), min(box[3], b))
+        parent = parent.parent
+    return box
 
 
 def rect(w, cache):
@@ -80,10 +128,11 @@ def rect(w, cache):
         rp = p.relPoint
         x = left if "LEFT" in rp else right if "RIGHT" in rp else (left + right) / 2
         y = top if "TOP" in rp else bottom if "BOTTOM" in rp else (top + bottom) / 2
-        x, y = x + p.x, y - p.y
+        x, y = x + p.x * scale_of(w), y - p.y * scale_of(w)
         edges["l" if "LEFT" in point else "r" if "RIGHT" in point else "cx"] = x
         edges["t" if "TOP" in point else "b" if "BOTTOM" in point else "cy"] = y
     width, height = w.width or 0, w.height or (14 if w.kind == "FontString" else 0)
+    width, height = width * scale_of(w), height * scale_of(w)
     l, r, t, b = edges.get("l"), edges.get("r"), edges.get("t"), edges.get("b")
     if l is None and r is None:
         l = edges.get("cx", 0) - width / 2
@@ -140,11 +189,18 @@ def paint(image, w, cache, warnings):
         return
     draw = ImageDraw.Draw(image, "RGBA")
     children = list(w.children.values())
-    regions = [c for c in children if c.kind in ("Texture", "FontString") and w.template != "SearchBoxTemplate"]
+    regions = [c for c in children if c.kind in ("Texture", "FontString", "Line") and w.template != "SearchBoxTemplate"]
     for c in sorted(regions, key=lambda c: LAYERS.get(c.layer, -1)):
         if not c.shown or c.layer == "HIGHLIGHT":
             continue
-        box = rect(c, cache)
+        if c.kind == "Line":
+            ends = []
+            for end in (c["from"], c.to):
+                l, t, r, b = rect(end, cache)
+                ends.append(((l + r) / 2 * SCALE, (t + b) / 2 * SCALE))
+            draw.line(ends, fill=tuple(int(c.color[i] * 255) for i in (1, 2, 3, 4)), width=2 * SCALE)
+            continue
+        box = clipped(c, rect(c, cache), cache)
         if c.kind == "FontString" and c.text:
             draw_text(draw, c, box, warnings)
         elif c.color:
@@ -156,8 +212,24 @@ def paint(image, w, cache, warnings):
             draw.line([l + 7, (t + b) / 2, r - 7, (t + b) / 2], fill=(255, 209, 0), width=3)
             if "Plus" in c.texture:
                 draw.line([(l + r) / 2, t + 7, (l + r) / 2, b - 7], fill=(255, 209, 0), width=3)
+        elif isinstance(c.texture, (int, float)) and 101 <= c.texture <= 202:   # a made-up zone map
+            shade = (150, 130, 95) if c.texture < 200 else (95, 115, 70)
+            draw.rectangle([v * SCALE for v in box], fill=shade, outline=tuple(v - 8 for v in shade))
+        elif c.vertex and c.texture:   # talent pictures: a made-up color for each icon, dark when not taken
+            color = tuple(int(v * 255) for v in list(c.vertex.values())[:3])
+            if isinstance(c.texture, (int, float)):
+                hue = int(c.texture) * 47 % 360
+                color = (45, 50, 55) if c.grey else tuple(int(v * 200) for v in colorsys.hsv_to_rgb(hue / 360, 0.55, 0.85))
+            shape = draw.ellipse if c.mask else draw.rectangle
+            shape([v * SCALE for v in box], fill=color)
         elif c.texture:
             draw.rounded_rectangle([v * SCALE for v in box], 4, fill=(90, 80, 60))
+    if w.kind == "EditBox" and w.template is None and w.parent.kind != "ScrollFrame" and w.text:
+        l, t, r, b = rect(w, cache)
+        text, font = w.text, ImageFont.truetype(FONT, 10 * SCALE)
+        while draw.textlength(text, font) > (r - l - 16) * SCALE:
+            text = text[:-1]
+        draw.text(((l + 8) * SCALE, (t + b) / 2 * SCALE), text, (255, 255, 255), font, anchor="lm")
     if w.template == "SearchBoxTemplate":
         box = [v * SCALE for v in rect(w, cache)]
         draw.rounded_rectangle(box, 8, fill=(10, 14, 18), outline=(80, 95, 105), width=2)
@@ -167,7 +239,7 @@ def paint(image, w, cache, warnings):
         l, t, _, _ = rect(w, cache)
         draw.text((l * SCALE - 30, t * SCALE + 12), "x", (200, 170, 120), ImageFont.truetype(FONT, 16 * SCALE))
     for c in children:
-        if c.kind not in ("Texture", "FontString"):
+        if c.kind not in ("Texture", "FontString", "Line"):
             paint(image, c, cache, warnings)
 
 
@@ -188,7 +260,7 @@ def main(folder):
     client.do(DEMO)
     client.do("""table.insert(world.errors, { message = "Interface/AddOns/SomeAddon/Main.lua:120: attempt to index field 'frame' (a nil value)", stack = "", locals = "", time = "Fri Dec 18 11:52:40 2026", count = 4 })
         W.env.RetinueErrors = { { message = "Interface/AddOns/OtherAddon/Bags.lua:57: bad argument #1 to 'ipairs' (table expected, got nil)", addon = "OtherAddon", time = "Thu Dec 17 20:15:02 2026", count = 1 } }""")
-    for view in ("characters", "items", "gear", "talents", "weekly", "timers", "professions", "currencies", "reputations", "errors", "options"):
+    for view in ("characters", "items", "gear", "talents", "weekly", "timers", "professions", "currencies", "reputations", "nodes", "errors", "options"):
         client.ns.Open(view)
         client.w.Advance(1)
         for number in OPEN.get(view, []):
@@ -198,6 +270,24 @@ def main(folder):
         image.save(folder / f"{view}.png")
         if cut:
             print(f"{view}: text cut short: {sorted(set(cut))[:8]}")
+    client.do("""for id in pairs(db.recipes) do db.sources[id] = "Vendor: Tam Silverbloom\\nZone: Silvermoon City" end
+        db.sources[90009] = "Trainer" db.sources[90010] = "Drop: The Voidspire" db.catalog.Tailoring = { 90009, 90010 }
+        db.recipes[90009] = { name = "Moonlit Cloak", prof = "Tailoring", tier = "Midnight" } db.recipes[90010] = { name = "Voidwoven Sash", prof = "Tailoring", tier = "Midnight" }
+        db.chars["Player-1-1005"].recipes.Tailoring = { [90001] = true, [90002] = true }
+        db.chars["Player-1-1002"].todo = { Tailoring = { first = { [90003] = true, [90002] = true }, skill = { [90001] = 1, [90002] = 0 } } }
+        db.chars["Player-1-1005"].todo = { Tailoring = { first = { [90002] = true }, skill = {} } }
+        ns.SetShopping(90003, 3) ns.SetShopping(90002, 4)""")
+    for mode, name in (("Missing recipes", "missing"), ("Can make now", "ready"), ("Worth making", "worth"), ("Shopping list", "shopping")):
+        client.rows("professions", search="" if mode == "Shopping list" else "tailoring", mode=mode)
+        client.w.Advance(1)
+        render(client)[0].save(folder / f"recipes-{name}.png")
+    client.ns.Open("talents")
+    client.do("local b = W.DrawList(W.env.RetinueWindow.list, 30)[1] W.env.IsModifiedClick = function() return false end b.scripts.OnClick(b, 'LeftButton')")
+    render(client)[0].save(folder / "talent-tree.png")
+    client.ns.Open("nodes")
+    client.do("world.art = { 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112 }")
+    client.do("local b = W.DrawList(W.env.RetinueWindow.list, 30)[1] b.scripts.OnClick(b, 'LeftButton')")
+    render(client)[0].save(folder / "node-map.png")
     client.ns.ShowExport()
     render(client, "RetinueDialog")[0].save(folder / "dialog.png")
 
