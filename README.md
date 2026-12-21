@@ -21,9 +21,11 @@ for how to install it and what to check.
   Opens to time played, bag space, location and more. Rested XP is estimated for characters who are
   logged out.
 - **Items.** Search everything in your bags, banks, mail, auctions, the Warband bank and guild banks. Each
-  character opens to their bags, bank, mail and auctions, and each of those to its items. Choose **By item**
+  character opens to their bags, bank, mail and auctions, and each of those to its items. The Warband bank opens to
+  kinds of item, such as Tradeskill or Consumable. Choose **By item**
   at the top for totals across everyone.
-- **Gear.** Each character's item level and lowest piece, opening to everything they're wearing.
+- **Gear.** Each character's item level and lowest piece, opening to everything they're wearing in two columns, as on
+  the character sheet.
 - **Talents.** The build each character is using. Click one to see its whole talent tree, with ranks, choices and
   the game's own descriptions, and an import code to use on any character of the same class.
 - **Professions.** Each profession opens to the characters who have it, with skill, recipes known, concentration and
@@ -37,8 +39,6 @@ for how to install it and what to check.
 - **Gathering.** What you've caught fishing, and every place you've fished, picked herbs or mined ore, on the game's world map, and on a map of each zone in Retinue.
 - **Reputations.** How to raise each one, with world quests that count today. Also the best standing, who has it, and what each character gained today, yesterday and over
   7 days. Includes renown, friendships and paragon rewards.
-- **Transmog.** Looks your current character could collect and hasn't, by raid, dungeon and boss, as sets nearest to
-  complete, or by other source. Read afresh each session and not saved.
 - **Weekly.** Great Vault progress, keystone and rating. After the weekly reset, it shows who
   has a reward waiting.
 - **Timers.** Mail, auctions, bids, raid lockouts, crafting cooldowns and concentration, soonest first.
@@ -47,7 +47,8 @@ for how to install it and what to check.
 - **Login summary.** A line in chat if mail is about to expire, a vault is waiting, a crafting
   cooldown is ready, or a character has profession knowledge to spend.
 - **Groups and filters.** Put characters in groups such as Bankers, hide ones you don't play, or show
-  only this realm. The filter applies to tooltips as well.
+  only this realm. The filter applies to tooltips as well. On the Talents page, it can also show one class,
+  such as your paladins, to compare them. That choice stays on the Talents page.
 - **More than one account.** Export your characters as text and import them on another account.
 
 ### Helpers
@@ -106,8 +107,9 @@ coordinates on the map, or use its `#` number to be sure.
 
 Gather a herb or mine some ore, and Retinue remembers the place. The places show as small icons on the game's
 world map, with a green edge for herbs and orange for ore. To see them in Retinue, open **Gathering** and click a
-zone for its map. Point at an icon for details, or click it to point the arrow at it. All your characters share the
-same places.
+zone. That opens one map of the whole continent with every place on it, zoomed in on that zone. Scroll to zoom,
+drag to move, or use **+** and **-**. Zoomed in, the zone in the middle is drawn from its own sharper map. Point at an icon for details, or click it to point the arrow at it. All your characters share the
+same places. Places in a smaller area with its own map, such as Atal'Aman, are kept under its zone.
 
 It starts empty and holds only what you've gathered yourself. Choose herbs, ore, both or neither under
 **Options → Gathering on the map**. To clear a zone, open it under **Gathering** and click **Forget this zone**.
@@ -208,7 +210,6 @@ errors from any addon → Errors.lua → Views.lua
 | `Trees.lua` | Draws a talent tree inside the window |
 | `Loot.lua` | Faster auto loot |
 | `Fishing.lua` | The fishing key, the louder splash and the log |
-| `Looks.lua` | Finds missing appearances, a little each frame |
 | `Guide.lua` | Notes on raising each reputation. Needs checking after each patch |
 | `Tooltip.lua` | Adds lines to item tooltips |
 | `Helpers.lua` | Merchants, mail recipients, known items and tooltip position |

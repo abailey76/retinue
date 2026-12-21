@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.5.1 (test build)
+
+- **The Transmog page is gone.** Item tooltips still say whether you've collected an appearance.
+- **One class on the Talents page.** The filter at the top of the Talents page can now show one class, such as your
+  paladins, to compare them. Other pages and tooltips aren't affected.
+- **Gear in two columns.** On the Gear page, each character opens to their gear laid out as on the character sheet,
+  two pieces to a row. Empty slots say so. Point at either piece for its tooltip.
+- **The warband bank is sorted by kind of item** on the Items page, such as Consumable or Tradeskill, with the sort of
+  each, such as Potion or Herb, beside it. An item in several tabs is one row.
+- **One map for all your places.** Clicking a zone on the Gathering page opens a map of the whole continent with
+  every place on it, zoomed in on that zone. Scroll to zoom, drag to move, or use + and -. Zoomed in, the zone in
+  the middle is drawn from its own sharper map.
+- **One row per zone on the Gathering page.** Places in a smaller area with its own map, such as Atal'Aman in
+  Zul'Aman, were listed apart from their zone. They're now kept under the zone, and the ones already recorded are
+  moved there when you log in. They still show when the world map is zoomed in on the area. A delve or other map
+  that still shares a name with a zone is marked as such.
+
 ## 0.5.0 (test build)
 
 - **One fishing key.** Press it to cast, and again when it bites. Choose it under Options, Fishing key. It never fishes

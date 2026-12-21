@@ -134,7 +134,7 @@ end
 local logged = false   -- the game announces the same catch twice
 local function record()
 	if logged or not ns.me or not IsFishingLoot() then return end
-	local map, now, last = C_Map.GetBestMapForUnit("player") or 0, GetServerTime(), nil
+	local map, now, last = ns.PlayerZone() or 0, GetServerTime(), nil
 	local fish = ns.me.fish or { casts = 0, caught = {} }
 	for slot = 1, GetNumLootItems() do
 		local link = GetLootSlotType(slot) == Enum.LootSlotType.Item and GetLootSlotLink(slot)

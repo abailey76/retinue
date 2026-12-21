@@ -128,6 +128,25 @@ ns.Owners = ns.Cached(function()
 	return list
 end)
 
+function ns.ClassName(class)
+	local names = LOCALIZED_CLASS_NAMES_MALE
+	local name = names and names[class] or class:sub(1, 1) .. class:sub(2):lower():gsub("knight", " Knight"):gsub("hunter", " Hunter")
+	return ("|c%s%s|r"):format(classColor(class), name), name
+end
+
+-- The classes of your characters, for choosing one at a time.
+ns.Classes = ns.Cached(function()
+	local seen, list = {}, {}
+	for _, char in pairs(ns.db.chars) do
+		if char.class and char.name and (not char.hidden or ns.options.showHidden) and not seen[char.class] then
+			seen[char.class] = true
+			list[#list + 1] = char.class
+		end
+	end
+	table.sort(list, function(a, b) return select(2, ns.ClassName(a)) < select(2, ns.ClassName(b)) end)
+	return list
+end)
+
 ns.Groups = ns.Cached(function()
 	local seen, list = {}, {}
 	for _, char in pairs(ns.db.chars) do

@@ -214,6 +214,49 @@ end
 ns.Way = ns.Guard("waypoints", way)
 ns.SamePlace, ns.MapName = samePlace, mapName
 
+-- A spot on one map, as a spot on another. Nothing if it isn't on that map.
+function ns.MapTranslate(from, x, y, to)
+	local continent, world = C_Map.GetWorldPosFromMapPos(from, CreateVector2D(x, y))
+	if not continent or not world then return end
+	local _, spot = C_Map.GetMapPosFromWorldPos(continent, world, to)
+	if spot and spot.x >= 0 and spot.x <= 1 and spot.y >= 0 and spot.y <= 1 then return spot.x, spot.y end
+end
+
+-- The map one level up, if this one is a smaller area inside a zone.
+function ns.AreaParent(map)
+	local info = map and C_Map.GetMapInfo(map)
+	local parent = info and info.parentMapID
+	local above = parent and parent ~= 0 and C_Map.GetMapInfo(parent)
+	if above and above.mapType >= Enum.UIMapType.Zone and above.mapType ~= Enum.UIMapType.Dungeon then return parent, info end
+end
+
+-- The zone a smaller area belongs to, such as Atal'Aman in Zul'Aman, so a place isn't listed under
+-- both. A spot has to line up with the zone's map, so delves and instances stay as they are.
+-- Without a spot it goes only by the kind of map.
+function ns.ZoneOf(map, x, y)
+	for _ = 1, 5 do
+		local parent, info = ns.AreaParent(map)
+		if not parent then break end
+		if x then
+			local px, py = ns.MapTranslate(map, x, y, parent)
+			if not px then break end
+			x, y = px, py
+		elseif info.mapType ~= Enum.UIMapType.Micro and info.mapType ~= Enum.UIMapType.Zone then
+			break
+		end
+		map = parent
+	end
+	return map, x, y
+end
+
+-- Where the player is, on the zone's map. The spot is nil where the game won't say.
+function ns.PlayerZone()
+	local map = C_Map.GetBestMapForUnit("player")
+	local spot = map and C_Map.GetPlayerMapPosition(map, "player")
+	if not spot or ns.IsSecret(spot.x) then return ns.ZoneOf(map) end
+	return ns.ZoneOf(map, spot.x, spot.y)
+end
+
 function ns.GoTo(point)
 	if not ns.options.waypoints then return ns.Print("Waypoints are switched off. Turn them on in /ret options.") end
 	point = add(point)

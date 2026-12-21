@@ -137,7 +137,24 @@ function Widget:SetStatusBarColor(r, g, b) self.bar = { r, g, b } end
 ---------------------------------------------------------------------------------------------
 -- The game, as this simulated character sees it
 
-local Enum = { LootSlotType = { Item = 1, Money = 2 }, UIMapType = { Zone = 3 }, PlayerInteractionType = { Banker = 8, GuildBanker = 10, MailInfo = 17, Auctioneer = 21, CharacterBanker = 67, AccountBanker = 68 },
+local function worldPos(id, p)
+	if id == 8 then return 0, { x = 5000 - p.y * 2000, y = 5000 - p.x * 1000 } end
+	local area = (world.areas or {})[id]
+	if area then id, p = area[1], { x = area[2] + p.x * area[4], y = area[3] + p.y * area[4] } end
+	if id == 3 then return 1, { x = 0, y = 0 } end
+	return 0, { x = 5000 - (id - 1) * 1000 - p.y * 1000, y = 5000 - p.x * 1000 }
+end
+
+local function mapPos(to, w)
+	if to == 8 then return { x = (5000 - w.y) / 1000, y = (5000 - w.x) / 2000 } end
+	local area = (world.areas or {})[to]
+	local zone = area and area[1] or to
+	local p = { x = (5000 - w.y) / 1000, y = (5000 - (zone - 1) * 1000 - w.x) / 1000 }
+	if area then p = { x = (p.x - area[2]) / area[4], y = (p.y - area[3]) / area[4] } end
+	return p
+end
+
+local Enum = { LootSlotType = { Item = 1, Money = 2 }, UIMapType = { Continent = 2, Zone = 3, Dungeon = 4, Micro = 5 }, PlayerInteractionType = { Banker = 8, GuildBanker = 10, MailInfo = 17, Auctioneer = 21, CharacterBanker = 67, AccountBanker = 68 },
 	BankType = { Character = 0, Guild = 1, Account = 2 }, ItemClass = { Recipe = 9 }, TooltipDataType = { Item = 0, Unit = 2 }, TooltipDataLineType = { UnitName = 2, UnitLevel = 47 },
 	TransmogSource = { None = 0, JournalEncounter = 1, Quest = 2, Vendor = 3, WorldDrop = 4, HiddenUntilCollected = 5, CantCollect = 6, NotValidForTransmog = 9 }, TransmogCollectionType = { Head = 1, Chest = 4, Staff = 23 },
 	TradeskillRelativeDifficulty = { Optimal = 0, Medium = 1, Easy = 2, Trivial = 3 }, TraitNodeType = { Single = 0, Tiered = 1, Selection = 2, SubTreeSelection = 3 }, TraitNodeEntryType = { SpendSquare = 1, SpendCircle = 2 }, AuctionStatus = { Active = 0, Sold = 1 }, WeeklyRewardChestThresholdType = { Activities = 1, RankedPvP = 2, Raid = 3, World = 6 } }
@@ -156,6 +173,7 @@ end
 
 local api = {
 	Enum = Enum,
+	LOCALIZED_CLASS_NAMES_MALE = { MAGE = "Mage", WARRIOR = "Warrior", DRUID = "Druid", PRIEST = "Priest", HUNTER = "Hunter", ROGUE = "Rogue", DEATHKNIGHT = "Death Knight" },
 	RAID_CLASS_COLORS = { MAGE = { colorStr = "ff3fc7eb", r = 0.25, g = 0.78, b = 0.92 }, WARRIOR = { colorStr = "ffc69b6d", r = 0.78, g = 0.61, b = 0.43 }, DRUID = { colorStr = "ffff7c0a" }, PRIEST = { colorStr = "ffffffff" }, HUNTER = { colorStr = "ffaad372" }, ROGUE = { colorStr = "fffff468" } },
 	ITEM_QUALITY_COLORS = { [0] = { hex = "|cff9d9d9d" }, { hex = "|cffffffff" }, { hex = "|cff1eff00" }, { hex = "|cff0070dd" }, { hex = "|cffa335ee" } },
 	ATTACHMENTS_MAX_RECEIVE = 16, ATTACHMENTS_MAX_SEND = 12, NUM_TOTAL_EQUIPPED_BAG_SLOTS = 5,
@@ -348,9 +366,27 @@ local api = {
 	["C_QuestLog.DoesQuestAwardReputationWithFaction"] = function(quest, faction) return (world.taskRep or {})[quest] == faction end,
 	["C_QuestLog.GetTitleForQuestID"] = function(id) return "Errand " .. id end,
 	["C_Map.GetMapChildrenInfo"] = function() return world.maps end,
-	["C_Map.GetWorldPosFromMapPos"] = function(id, p)
-		if id == 3 then return 1, { x = 0, y = 0 } end
-		return 0, { x = 5000 - (id - 1) * 1000 - p.y * 1000, y = 5000 - p.x * 1000 }
+	-- world.areas[id] = { zone, left, top, size }: a smaller map that covers part of a zone.
+	-- Map 8 is a continent: zone 1 is its top half and zone 2 its bottom half.
+	["C_Map.GetWorldPosFromMapPos"] = function(id, p) return worldPos(id, p) end,
+	["C_Map.GetMapPosFromWorldPos"] = function(continent, w, to)
+		if continent ~= 0 then return end
+		return to, mapPos(to, w)
+	end,
+	["C_Map.GetMapRectOnMap"] = function(id, top)
+		local _, a = worldPos(id, { x = 0, y = 0 })
+		local _, b = worldPos(id, { x = 1, y = 1 })
+		local p, q = mapPos(top, a), mapPos(top, b)
+		return p.x, q.x, p.y, q.y
+	end,
+	["C_Map.GetMapInfoAtPosition"] = function(top, x, y)
+		for _, m in ipairs(world.maps) do
+			if m.parentMapID == top then
+				local x1, x2, y1, y2 = W.env.C_Map.GetMapRectOnMap(m.mapID, top)
+				if x >= x1 and x < x2 and y >= y1 and y < y2 then return m end
+			end
+		end
+		return W.env.C_Map.GetMapInfo(top)
 	end,
 	UnitPosition = function() if world.at then return world.at[1], world.at[2], 0, 0 end end,
 	GetPlayerFacing = function() return world.facing end,
@@ -557,7 +593,8 @@ env.WorldMapFrame.GetMapID = function() return world.viewing or world.map end
 world.map, world.at, world.facing = 1, { 4500, 4500 }, 0
 world.overrides = {}
 world.cvars = { Sound_SFXVolume = "0.5", Sound_MusicVolume = "0.4", Sound_AmbienceVolume = "0.6", SoftTargetInteract = "1", SoftTargetInteractArc = "0", SoftTargetInteractRange = "10.000000" }
-world.maps = { { mapID = 9, name = "Azeroth", mapType = 1 }, { mapID = 1, name = "Elwynn Forest", mapType = 3 }, { mapID = 2, name = "Nagrand", mapType = 3 },
+world.maps = { { mapID = 9, name = "Azeroth", mapType = 1 }, { mapID = 8, name = "Old Lands", mapType = 2, parentMapID = 9 },
+	{ mapID = 1, name = "Elwynn Forest", mapType = 3, parentMapID = 8 }, { mapID = 2, name = "Nagrand", mapType = 3, parentMapID = 8 },
 	{ mapID = 3, name = "Nagrand", mapType = 3 }, { mapID = 4, name = "Deep Cave", mapType = 5 } }
 for i = 1, 10 do env["MerchantItem" .. i], env["MerchantItem" .. i .. "ItemButton"] = newWidget("Frame"), newWidget("Button", nil, nil, i) end
 env.AuctionHouseTableCellItemDisplayMixin = { UpdateDisplay = function() end }

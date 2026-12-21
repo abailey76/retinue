@@ -183,6 +183,7 @@ local function openDatabase()
 		char.quests = nil   -- recorded up to 0.2.2
 	end
 	db.light, db.options.autoLight = nil, nil   -- brightness by place, in one test build
+	if db.options.scope:match("^class:") then db.options.scope = "all" end   -- one test build put classes in the filter
 	ns.db, ns.options = db, db.options
 end
 

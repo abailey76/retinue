@@ -182,14 +182,28 @@ local function layoutColumns(columns)
 end
 
 local ARROW, ICON, STEP, LABEL = 18, 24, 20, 190   -- widths: arrow, icon, each level of depth, detail label
+local PAIR_LABEL = 80                              -- each label in a row of two
 
 local function indentOf(page, depth)
 	return 10 + (page.expandable and ARROW or 0) + (page.icons and ICON or 0) + depth * STEP
 end
 
-local function placeCells(parent, cells, page, depth, isDetail)
+local function placeCells(parent, cells, page, depth, isDetail, isPair)
 	local indent = indentOf(page, depth)
 	for _, cell in ipairs(cells) do cell:ClearAllPoints() end
+	if isPair then   -- two labels and values side by side, such as two pieces of gear
+		local half = (WIDTH - SIDEBAR - PAD * 2 - 24 - indent) / 2
+		for side = 0, 1 do
+			local name, value, left = cells[side * 2 + 1], cells[side * 2 + 2], indent + side * half
+			name:SetPoint("LEFT", parent, "LEFT", left, 0)
+			name:SetWidth(PAIR_LABEL - 10)
+			value:SetPoint("LEFT", parent, "LEFT", left + PAIR_LABEL, 0)
+			value:SetWidth(half - PAIR_LABEL - 10)
+			name:SetJustifyH("LEFT")
+			value:SetJustifyH("LEFT")
+		end
+		return
+	end
 	if isDetail then   -- a label and a value, ignoring the page's columns
 		cells[1]:SetPoint("LEFT", parent, "LEFT", indent, 0)
 		cells[1]:SetWidth(LABEL - 10)
@@ -319,8 +333,8 @@ local function drawRow(button, data)
 		button.icon:SetPoint("LEFT", 10 + (page.expandable and ARROW or 0) + depth * STEP, 0)
 	end
 
-	local count = row.detail and 2 or #page.columns
-	for i = #button.cells + 1, math.max(2, #page.columns) do
+	local count = row.detail and 2 or row.pair and 4 or #page.columns
+	for i = #button.cells + 1, math.max(row.pair and 4 or 2, #page.columns) do
 		button.cells[i] = label(button)
 		button.layout = nil
 	end
@@ -329,15 +343,49 @@ local function drawRow(button, data)
 		cell:SetShown(i <= count)
 		cell:SetText(type(value) == "table" and value[1] or value or "")
 	end
-	local layout = ("%s %d %s %s"):format(page.id, depth, tostring(row.detail), tostring(page.expandable))
+	local layout = ("%s %d %s %s %s"):format(page.id, depth, tostring(row.detail), tostring(page.expandable), tostring(row.pair))
 	if button.layout ~= layout then
 		button.layout = layout
-		placeCells(button, button.cells, page, depth, row.detail)
+		placeCells(button, button.cells, page, depth, row.detail, row.pair)
+	end
+	-- In a row of two, each half shows its own item when pointed at and links it when shift-clicked.
+	if row.pair and not button.halves then
+		button.halves = {}
+		for side = 1, 2 do
+			local half = CreateFrame("Frame", nil, button)
+			half:EnableMouse(true)
+			fill(half, { 1, 1, 1, 0.06 }, "HIGHLIGHT"):SetAllPoints()
+			half:SetScript("OnEnter", function(self)
+				if not self.link then return end
+				GameTooltip:SetOwner(self, "ANCHOR_CURSOR_RIGHT", 16, 0)
+				GameTooltip:SetHyperlink(self.link)
+				GameTooltip:Show()
+			end)
+			half:SetScript("OnLeave", function() GameTooltip:Hide() end)
+			half:SetScript("OnMouseUp", function(self)
+				if self.link and IsModifiedClick() then HandleModifiedItemClick(self.link) end
+			end)
+			button.halves[side] = half
+		end
+	end
+	for side, half in ipairs(button.halves or {}) do
+		half:SetShown(row.pair == true)
+		if row.pair then
+			local indent = indentOf(page, depth)
+			local width = (WIDTH - SIDEBAR - PAD * 2 - 24 - indent) / 2
+			half.link = row.links and row.links[side]
+			half:ClearAllPoints()
+			half:SetPoint("LEFT", button, "LEFT", indent + (side - 1) * width - 4, 0)
+			half:SetSize(width, ROW)
+		end
 	end
 end
 
 local SCOPE_NAMES = { all = "All characters", realm = "This realm" }
-local function scopeName() return SCOPE_NAMES[ns.options.scope] or ns.options.scope:gsub("^group:", "") end
+local function scopeName()
+	if current == "talents" and ns.options.talentClass then return (ns.ClassName(ns.options.talentClass)) end
+	return SCOPE_NAMES[ns.options.scope] or ns.options.scope:gsub("^group:", "")
+end
 
 function redraw()
 	if not window or not window:IsShown() then return end
@@ -435,15 +483,27 @@ end
 
 local function scopeMenu(button)
 	MenuUtil.CreateContextMenu(button, function(_, root)
+		local talents = current == "talents"
 		local function add(text, value)
-			root:CreateRadio(text, function() return ns.options.scope == value end, function()
+			root:CreateRadio(text, function() return ns.options.scope == value and not (talents and ns.options.talentClass) end, function()
 				ns.options.scope = value
+				if talents then ns.options.talentClass = nil end
 				ns.Touch()
 			end)
 		end
 		add("All characters", "all")
 		add("This realm", "realm")
 		for _, group in ipairs(ns.Groups()) do add(group, "group:" .. group) end
+		local classes = ns.Classes()
+		if talents and #classes > 1 then   -- only here, to compare characters of one class
+			root:CreateTitle("One class")
+			for _, class in ipairs(classes) do
+				root:CreateRadio((ns.ClassName(class)), function() return ns.options.talentClass == class end, function()
+					ns.options.talentClass = class
+					ns.Touch()
+				end)
+			end
+		end
 	end)
 end
 

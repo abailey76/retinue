@@ -720,102 +720,6 @@ def test_notes_fit_on_a_line(client):
     assert len(notes) > 150 and max(len(n) for n in notes) <= 95
 
 
-WARDROBE = """
-    for id, name in pairs({ [801] = "Iron Helm", [802] = "Robe of Ash", [803] = "Plain Hood", [804] = "Owned Hat", [805] = "Duelist Cowl" }) do world.items[id] = { name = name, quality = 3, class = 4, subclass = 1 } end
-    world.wardrobe = { [1] = { 1, 3, 4, 5, 999 }, [4] = { 2 } }
-    world.lookSources = { [1] = { { id = 11, item = 801, kind = 1 }, { id = 12, item = 801, kind = 1 } }, [2] = { { id = 21, item = 802, kind = 1, cat = 4 }, { id = 22, item = 803, kind = 3 } },
-        [3] = { { id = 31, item = 803, kind = 2 }, { id = 32, item = 803, kind = 4 } }, [4] = { { id = 41, item = 804, kind = 1 } }, [5] = { { id = 51, item = 805, kind = 6 } }, [999] = { { id = 99, item = 804, kind = 1 } } }
-    local function drop(boss, place, kind, tiers, ...) return { encounter = boss, instance = place, instanceType = kind, tiers = tiers, difficulties = { ... } } end
-    world.drops = { [11] = { drop("Warden", "Old Keep", 1, { "Classic", "Current Season" }, "Normal") }, [12] = { drop("Warden", "Old Keep", 1, { "Classic", "Current Season" }, "Heroic") },
-        [21] = { drop("Queen", "Void Hall", 2, { "Midnight" }, "Mythic"), drop("Warden", "Old Keep", 1, { "Classic" }) }, [41] = { drop("Warden", "Old Keep", 1, { "Classic" }) } }
-    world.have.look41 = true
-    world.sets = { { setID = 1, name = "Ash Regalia", description = "Mythic", label = "Void Hall", validForCharacter = true, pieces = { 41, 21, 11 } },
-        { setID = 2, name = "Plain Garb", label = "Quests", validForCharacter = true, pieces = { 31 } }, { setID = 3, name = "Other class", validForCharacter = false, pieces = { 31 } },
-        { setID = 4, name = "Finished", validForCharacter = true, pieces = { 41 } }, { setID = 5, name = "Alliance or Horde", validForCharacter = true, requiredFaction = "Neither", pieces = { 31 } } }"""
-
-
-def frames(c, most=200):
-    """Lets the search for missing looks run. Returns how many frames it took."""
-    for n in range(most):
-        if not c.eval("ns.looks.runner.shown"):
-            return n
-        c.do("ns.looks.runner.scripts.OnUpdate(ns.looks.runner, 0.02)")
-    raise AssertionError("never finished")
-
-
-def transmog(c, mode="Raids and dungeons", search=""):
-    c.rows("transmog", search=search, mode=mode)
-    frames(c)
-    return c.rows("transmog", search=search, mode=mode)
-
-
-def test_missing_looks_by_instance(client):
-    client.do(WARDROBE)
-    assert client.rows("transmog") == [] and "Looking through" in client.env.RetinueWindow.empty.text
-    # The old dungeon stays under its own expansion, though it's in this season's list too.
-    assert transmog(client) == [["Void Hall", "Raid", "1", ""], ["Old Keep", "Dungeon", "2", ""]]
-    assert [h for h in headings(client)] == ["Midnight", "Classic"]
-    assert "For Mage" in client.env.RetinueWindow.footer.text
-    client.rows("transmog", search="warden")
-    press(client, 2)
-    assert lines(client)[2:] == ["  Point the arrow at the entrance", "  Warden | 2"]
-    press(client, 4)
-    assert [x.strip() for x in lines(client)[4:]] == ["Iron Helm | Head | Normal, Heroic", "Robe of Ash | Chest"]
-    client.do("W.linked = nil W.env.IsModifiedClick = function() return true end W.env.HandleModifiedItemClick = function(link) W.linked = link end")
-    client.do("local b = W.DrawList(W.env.RetinueWindow.list, 30)[5] b.scripts.OnClick(b, 'LeftButton') W.env.IsModifiedClick = function() return false end")
-    assert client.eval("W.linked") == "look:11"   # the link of that version, for trying it on
-    press(client, 3)
-    assert "Going to Old Keep (Nagrand, 30.0, 70.0)" in list(client.w.chat.values())[-1]
-    assert client.problems() == ({}, {})
-
-
-def test_looks_from_other_sources(client):
-    client.do(WARDROBE)
-    assert transmog(client, "Other sources") == [["Plain Hood", "Head", "Also: World Drop"]]
-    assert headings(client) == ["Quest"]
-
-
-def test_sets_nearest_to_complete(client):
-    client.do(WARDROBE)
-    assert transmog(client, "Sets") == [["Ash Regalia  Mythic", "Void Hall", "1 / 3", "2"], ["Plain Garb", "Quests", "0 / 1", "1"]]
-    press(client, 2)
-    assert [x.strip() for x in lines(client)[2:4]] == ["Robe of Ash | Queen, Void Hall (Mythic) | Chest", "Iron Helm | Warden, Old Keep (Normal) | Head"]
-
-
-def test_collecting_a_look_takes_it_off(client):
-    client.do(WARDROBE)
-    transmog(client)
-    client.do("world.have.look21 = true W.Fire('TRANSMOG_COLLECTION_SOURCE_ADDED', 21) W.Advance(1)")
-    assert client.rows("transmog") == [["Old Keep", "Dungeon", "1", ""]]
-    assert client.rows("transmog", mode="Sets")[0][2:] == ["2 / 3", "1"]
-    # Choosing another class in the game's window reads them again.
-    client.do("world.classFilter = 11 W.Fire('TRANSMOG_COLLECTION_UPDATED') W.Advance(1)")
-    client.rows("transmog")
-    assert client.eval("ns.looks.runner.shown")
-    frames(client)
-    client.rows("transmog", mode="Raids and dungeons")
-    assert "For Druid" in client.env.RetinueWindow.footer.text
-
-
-def test_looks_are_read_a_little_at_a_time(client):
-    client.do(WARDROBE + " world.tick = 3")
-    client.rows("transmog")
-    client.do("world.combat = true")
-    client.do("W.env.InCombatLockdown = function() return true end ns.looks.runner.scripts.OnUpdate(ns.looks.runner, 0.02)")
-    assert client.eval("ns.looks.progress") == 0   # not in combat
-    client.do("W.env.InCombatLockdown = function() return false end")
-    assert frames(client) > 3
-    assert len(client.rows("transmog")) == 2
-
-
-def test_names_that_have_not_arrived_are_asked_for_once(client):
-    client.do(WARDROBE + " world.items[803] = nil")
-    assert transmog(client, "Other sources")[0][0] == "Item 803"
-    client.do("world.items[803] = { name = 'Plain Hood', quality = 1 } W.Fire('ITEM_DATA_LOAD_RESULT', 803, true) W.Advance(1)")
-    assert client.rows("transmog", mode="Other sources")[0][0] == "Plain Hood"
-    assert list(client.world.requested.values()) == [803]
-
-
 def test_account_wide_reputation_counts_once(factions):
     rep(factions, 600, 2651)
     d = alt(factions).login()
@@ -1084,6 +988,112 @@ def test_nodes_are_drawn_on_the_map(client):
     assert map_icons(client) == ""
 
 
+AREA = "table.insert(world.maps, { mapID = 5, name = 'Goldshire', mapType = 5, parentMapID = 1 }) world.areas = { [5] = { 1, 0.4, 0.4, 0.2 } }"
+
+
+def test_a_small_area_counts_as_its_zone(client):
+    """Places in an area with a map of its own, such as Atal'Aman in Zul'Aman, are kept under the zone."""
+    client.do(AREA + " world.map = 5")
+    gather(client, "GameObject-0-1", [700], x=0.5, y=0.25, name="Leaf")
+    client.do("world.map = 1")
+    gather(client, "GameObject-0-2", [701], x=0.9, y=0.9, name="Vein")
+    assert nodes(client, 5) == [] and nodes(client, 1) == [("Leaf", "herb", 1), ("Vein", "ore", 1)]
+    assert client.eval("ns.db.nodes[1][1].x"), client.eval("ns.db.nodes[1][1].y") == pytest.approx((0.5, 0.45))
+    assert [r[0] for r in client.rows("nodes")] == ["Elwynn Forest"]
+    client.do("world.viewing = 5")   # zoomed in on the area, its places still show, the rest don't
+    assert map_icons(client) == "Leaf 500 -150"
+    client.do("world.viewing = nil")
+    assert map_icons(client).startswith("Leaf 500 -270")
+
+
+def test_an_area_shown_as_a_zone_counts_too(client):
+    client.do(AREA.replace("mapType = 5", "mapType = 3") + " world.map = 5")
+    gather(client, "GameObject-0-1", [700], name="Leaf")
+    assert nodes(client, 5) == [] and nodes(client, 1) == [("Leaf", "herb", 1)]
+
+
+def test_places_kept_apart_before_are_moved_to_their_zone(client):
+    client.do(AREA)
+    gather(client, "GameObject-0-1", [700], x=0.5, y=0.45, name="Leaf")
+    cast_line(client)
+    reel_in(client, (900, 2))
+    # As 0.5.1 kept them: under the area's own map.
+    client.do("""ns.db.nodes[5] = { { x = 0.5, y = 0.25, kind = 'herb', name = 'Leaf', item = 700, count = 2, last = 50 },
+        { x = 0.9, y = 0.9, kind = 'ore', name = 'Vein', item = 701, count = 1, last = 60 } }
+        ns.me.fish.caught[5] = { [900] = { n = 3, last = 70 } }""")
+    d = Client(client.w.serialize(client.env["RetinueDB"]))
+    d.do(AREA)
+    d.login()
+    assert nodes(d, 5) == [] and sorted(nodes(d, 1)) == [("Fishing spot", "fish", 1), ("Leaf", "herb", 3), ("Vein", "ore", 1)]
+    assert [r[1] for r in d.rows("nodes", mode="Fish caught")] == ["5"]   # 2 caught in the zone, 3 in the area
+    assert d.problems() == ({}, {})
+
+
+def test_two_places_with_one_name_are_told_apart(client):
+    client.do("table.insert(world.maps, { mapID = 6, name = 'Elwynn Forest', mapType = 4 })")
+    gather(client, "GameObject-0-1", [700])
+    client.do("world.map = 6")
+    gather(client, "GameObject-0-2", [700])
+    assert sorted(r[0] for r in client.rows("nodes")) == ["Elwynn Forest", "Elwynn Forest  cave, delve or dungeon"]
+    # A delve inside the zone, on a map of its own that doesn't line up with the zone's, stays apart too.
+    client.do("table.insert(world.maps, { mapID = 7, name = 'Elwynn Forest', mapType = 4, parentMapID = 1 }) world.map = 7")
+    gather(client, "GameObject-0-3", [700])
+    assert len(nodes(client, 7)) == 1
+
+
+def placed(canvas):
+    """Where each shown place is in the map's view, rounded to a tenth of a pixel."""
+    out = []
+    for i in canvas.top.children.values():
+        if i.shown:
+            x = canvas.px + i.points.CENTER.x * i.scale * canvas.scale
+            y = canvas.py - i.points.CENTER.y * i.scale * canvas.scale
+            out.append((i.node.name, round(x, 1), round(y, 1)))
+    return out
+
+
+def test_one_map_that_zooms_and_moves(client):
+    gather(client, "GameObject-0-1", [700], x=0.25, name="Leaf")
+    client.do("world.map = 2")
+    gather(client, "GameObject-0-2", [701], x=0.5, y=0.5, name="Vein")     # in the zone below
+    client.ns.Open("nodes", "")
+    press(client, 1)                                                          # Elwynn Forest
+    canvas = client.env.RetinueWindow.canvases.map
+    assert [p[0] for p in placed(canvas)] == ["Leaf", "Vein"]               # both zones, on one map
+    fit = 516 / 668
+    def spot(x, y):   # the spot on the continent under a point in the view
+        return ((x - canvas.px) / canvas.scale / 1002, (y - canvas.py) / canvas.scale / 668)
+    before = spot(300, 200)
+    canvas.zoomAt(300, 200, 4)                                                # scrolling in keeps the spot under the pointer
+    assert spot(300, 200) == pytest.approx(before) and canvas.scale == pytest.approx(866 / 1002 * 1.25 ** 4)
+    assert canvas.overlay.shown and canvas.overlay.map == 1                   # zoomed in, the zone is sharp
+    assert [t.texture for t in canvas.overlay.art.children.values() if t.shown][:2] == [101, 102]
+    # Dragging moves it.
+    client.do("W.env.GetCursorPosition = function() return 100, 0 end W.env.IsMouseButtonDown = function() return true end")
+    client.do("local v = W.env.RetinueWindow.canvases.map.view v.scripts.OnMouseDown(v, 'LeftButton')")
+    px, py = canvas.px, canvas.py
+    client.do("W.env.GetCursorPosition = function() return 150, -20 end local v = W.env.RetinueWindow.canvases.map.view v.scripts.OnUpdate(v, 0.1)")
+    assert (canvas.px, canvas.py) == pytest.approx((px + 50, py + 20))
+    client.do("W.env.IsMouseButtonDown = function() return false end local v = W.env.RetinueWindow.canvases.map.view v.scripts.OnUpdate(v, 0.1)")
+    assert canvas.drag is None
+    # It can't be dragged off the screen, or zoomed out past the whole continent.
+    canvas.zoomAt(0, 0, -20)
+    assert canvas.scale == pytest.approx(fit) and not canvas.overlay.shown
+    assert (canvas.px, canvas.py) == pytest.approx(((866 - 1002 * fit) / 2, 0))
+    client.do("local b = W.env.RetinueWindow.canvases.map.zoomIn b.scripts.OnClick(b)")
+    assert canvas.scale == pytest.approx(fit * 1.25 ** 2)
+    assert client.problems() == ({}, {})
+
+
+def test_a_map_off_the_continent_opens_on_its_own(client):
+    client.do("world.map = 3")   # a Nagrand that isn't on the continent's map
+    gather(client, "GameObject-0-1", [700], name="Leaf")
+    client.ns.Open("nodes", "")
+    press(client, 1)
+    canvas = client.env.RetinueWindow.canvases.map
+    assert canvas.atlas == 3 and placed(canvas) == [("Leaf", 433.0, 258.0)]
+
+
 def test_gathering_page(client):
     assert client.rows("nodes") == []
     gather(client, "GameObject-0-1", [700], x=0.25, name="Leaf")
@@ -1093,10 +1103,10 @@ def test_gathering_page(client):
     client.ns.Open("nodes", "")
     press(client, 1)
     canvas = client.env.RetinueWindow.canvases.map
-    icons = [i for i in canvas.top.children.values() if i.shown]
-    width, height = canvas.view.width, canvas.view.height
-    assert (width, height) == pytest.approx((774, 516), abs=1)   # as big as fits, in the map's own shape
-    assert [(i.node.name, i.points.CENTER.x / width, -i.points.CENTER.y / height) for i in icons] == [("Leaf", 0.25, 0.5), ("Vein", 0.75, 0.5)]
+    # One map for the whole continent, opened zoomed in so the zone fills it. Elwynn is its top half.
+    assert (canvas.view.width, canvas.view.height) == (866, 516) and canvas.atlas == 8
+    assert canvas.scale == pytest.approx(866 / 1002)
+    assert placed(canvas) == [("Leaf", 216.5, 144.3), ("Vein", 649.5, 144.3)]   # at the top: it stops at the edge
     tiles = [t for t in canvas.art.children.values() if t.shown]
     assert [t.texture for t in tiles] == [101, 102, 103, 104, 105, 106, 201, 202]
     assert (tiles[7].points.TOPLEFT.x, tiles[7].width, tiles[7].height) == (356, 44, 128)   # the second half of an explored area
@@ -1568,7 +1578,7 @@ def test_every_view_draws(client):
             client.do("""local w = W.env.RetinueWindow
                 for _, b in ipairs(W.DrawList(w.list, 20)) do if b.row then b.scripts.OnEnter(b) b.scripts.OnClick(b, 'RightButton') end end""")
     nav = sum(1 for b in client.env.RetinueWindow.nav.values() if b.shown)
-    assert nav == 13
+    assert nav == 12
 
 
 def test_totals_and_tooltip_across_characters(client):
@@ -1620,6 +1630,35 @@ def test_filters_groups_hide_and_forget(client):
     assert [r[0] for r in d.rows("characters")] == ["Aldra"]
     d.do("ns.options.scope = 'all' db.chars['Player-1-0001'].hidden = true ns.Touch()")
     assert [r[0] for r in d.rows("characters")] == ["Borin"]
+
+
+def test_one_class_at_a_time_on_the_talents_page(client):
+    d = alt(client).login()
+    e = alt(d, guid="Player-1-0003", name="Cyra").login()   # a second warrior
+    e.rows("talents")
+    e.do("local b = W.env.RetinueWindow.scope b.scripts.OnClick(b)")
+    menu = [m.text for m in e.w.menu.values()]
+    assert menu[-3:] == ["One class", "|cff3fc7ebMage|r", "|cffc69b6dWarrior|r"]
+    e.do("W.menu[#W.menu].run()")
+    assert e.ns.options.talentClass == "WARRIOR" and e.ns.options.scope == "all"
+    assert sorted(r[0] for r in e.rows("talents")) == ["Borin", "Cyra"]
+    assert "Warrior" in e.env.RetinueWindow.scope.text.text
+    # Every other page is left alone, and its menu has no classes.
+    assert len(e.rows("characters")) == 3 and "All characters" in e.env.RetinueWindow.scope.text.text
+    e.do("local b = W.env.RetinueWindow.scope b.scripts.OnClick(b)")
+    assert "One class" not in [m.text for m in e.w.menu.values()]
+    # Back on Talents, All characters shows everyone again.
+    e.rows("talents")
+    e.do("local b = W.env.RetinueWindow.scope b.scripts.OnClick(b) W.menu[1].run()")
+    assert len(e.rows("talents")) == 3 and e.ns.options.talentClass is None
+    assert e.problems() == ({}, {})
+
+
+def test_a_class_left_in_the_filter_by_a_test_build_is_cleared(client):
+    client.do("ns.options.scope = 'class:MAGE'")
+    d = Client(client.logout())
+    d.login()
+    assert d.ns.options.scope == "all"
 
 
 def test_realm_is_shown_only_for_shared_names(client):
@@ -1686,6 +1725,17 @@ def test_items_open_under_each_character(client):
     assert "Aldra = Worn 1" in d.tooltip(19019)
 
 
+def test_the_warband_bank_is_split_by_kind(client):
+    client.do("""world.items[10050] = { name = 'Peacebloom', type = 'Tradeskill', subType = 'Herb', class = 7 }
+        world.items[118] = { name = 'Minor Healing Potion', type = 'Consumable', subType = 'Potion', class = 0 }
+        ns.db.banks.warband = { name = 'Warband bank', store = { bank = { items = { [10050] = 3, [118] = 2 } }, tab2 = { items = { [10050] = 4 } } } }
+        ns.Touch()""")
+    client.rows("items", search="warband")
+    assert lines(client)[-4:] == ["# Consumable  1", "  Minor Healing Potion | 2 | Potion", "# Tradeskill  1", "  Peacebloom | 7 | Herb"]
+    assert [l for l in (client.rows("items", search="herb")) if l[0] == "Peacebloom"] == [["Peacebloom", "7", "Herb"]]
+    assert client.problems() == ({}, {})
+
+
 def test_an_item_in_two_places_is_listed_in_both(client):
     client.do("ns.me.store.bank = { items = { [2589] = 5 } } ns.Touch()")
     client.rows("items", search="linen")
@@ -1702,7 +1752,16 @@ def test_gear_shows_the_lowest_piece_and_opens_to_all(client):
     client.w.Advance(1)
     assert client.rows("gear")[0] == ["Aldra", "Fire", "258.4", "Feet  200"]
     press(client, 1)
-    assert lines(client)[2] == "  Feet | [The Scarlet Key]   200"
+    shown = lines(client)
+    # Two columns, as on the character sheet. Empty slots say so; a missing shirt or off hand doesn't.
+    assert shown[1:5] == ["  Head | Empty | Hands | Empty", "  Neck | Empty | Waist | Empty", "  Shoulder | Empty | Legs | Empty", "  Back | Empty | Feet | [The Scarlet Key]   200"]
+    assert shown[-1] == "  Main hand | [Thunderfury]   260"
+    # Each half shows its own item.
+    client.do("""W.tip = nil W.env.GameTooltip.SetHyperlink = function(_, link) W.tip = link end
+        for _, b in ipairs(W.DrawList(W.env.RetinueWindow.list, 30)) do
+            if b.row and b.row.pair and tostring(b.row[3]):find('Feet') then b.halves[2].scripts.OnEnter(b.halves[2]) end
+        end""")
+    assert "Scarlet Key" in client.eval("W.tip")
 
 
 def test_expand_and_collapse_all(client):

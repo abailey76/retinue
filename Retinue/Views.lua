@@ -113,28 +113,42 @@ view({
 })
 
 -- Every character's bags, bank, mail and so on, then the banks they share. An item kept in two
--- places has a row in each.
+-- places has a row in each. The warband bank is split by kind of item instead, such as Tradeskill,
+-- with the sort of each, such as Herb, beside it.
 local function itemsByOwner()
 	local rows, known = {}, {}
 	for position, owner in ipairs(ns.Owners()) do
 		-- Whoever you're playing comes first, then the rest by when they were last played.
 		local section = { ns.Name(owner), owner == ns.me and 0 or position }
+		local byKind = owner == ns.db.banks.warband
+		local held = {}
 		for _, container in ipairs(ns.Containers(owner)) do
-			local group = { container.name, container.order }
 			for id, count in pairs(container.items) do
 				local item = known[id]
 				if not item then   -- the same item is often in many hands
 					local label, name = ns.ItemLabel(id)
-					local _, kind = C_Item.GetItemInfoInstant(id)
-					item = { label = { label, name }, kind = kind or "Other", icon = C_Item.GetItemIconByID(id),
+					local _, kind, sort, _, _, class = C_Item.GetItemInfoInstant(id)
+					item = { label = { label, name }, kind = kind or "Other", sort = sort or "", class = class or 99, icon = C_Item.GetItemIconByID(id),
 						link = ns.db.items[id] and ns.db.items[id].link or id }
 					known[id] = item
 				end
-				rows[#rows + 1] = {
-					item.label, { BreakUpLargeNumbers(count), count }, muted(item.kind),
-					section = section, group = group, icon = item.icon, link = item.link, find = owner.name .. " " .. container.name,
-				}
+				if byKind then
+					held[id] = (held[id] or 0) + count   -- one row each, whichever tab it's in
+				else
+					rows[#rows + 1] = {
+						item.label, { BreakUpLargeNumbers(count), count }, muted(item.kind),
+						section = section, group = { container.name, container.order }, icon = item.icon, link = item.link, find = owner.name .. " " .. container.name,
+					}
+				end
 			end
+		end
+		for id, count in pairs(held) do
+			local item = known[id]
+			rows[#rows + 1] = {
+				item.label, { BreakUpLargeNumbers(count), count }, muted(item.sort),
+				section = section, group = { item.kind, item.class }, icon = item.icon, link = item.link,
+				find = owner.name .. " " .. item.kind .. " " .. item.sort,
+			}
 		end
 	end
 	return rows
@@ -183,6 +197,9 @@ view({
 
 local SLOT_NAMES = { "Head", "Neck", "Shoulder", "Shirt", "Chest", "Waist", "Legs", "Feet", "Wrist", "Hands", "Ring", "Ring",
 	"Trinket", "Trinket", "Back", "Main hand", "Off hand", "Ranged", "Tabard" }
+-- The slots in each column of the character sheet. The shirt, tabard and off hand show only when worn.
+local GEAR_LEFT = { 1, 2, 3, 15, 5, 4, 19, 9, 16 }
+local GEAR_RIGHT = { 10, 6, 7, 8, 11, 12, 13, 14, 17 }
 view({
 	key = "gear", title = "Gear", sort = 3, descending = true,
 	columns = { { "Name", 240 }, { "Spec", 200 }, { "Item level", 120, "RIGHT" }, { "Lowest piece", 0 } },
@@ -199,10 +216,18 @@ view({
 				{ low and (SLOT_NAMES[low] or "?") .. muted("  " .. c.gear[low].ilvl) or "", low and c.gear[low].ilvl or 0 }, char = c, key = c.guid,
 			}
 			row.children = function()
-				local list = {}
-				for slot = 1, 19 do
-					local piece = c.gear and c.gear[slot]
-					if piece then detail(list, SLOT_NAMES[slot], piece.link .. muted("   " .. (piece.ilvl or "")), piece.link) end
+				-- Two columns, as on the game's character sheet, with the weapons last.
+				local list, gear = {}, c.gear or {}
+				local function cell(slot)
+					local piece = gear[slot]
+					if not slot or (not piece and (slot == 4 or slot == 19 or slot == 17)) then return "", "" end   -- no shirt, tabard or off hand
+					return muted(SLOT_NAMES[slot]), piece and piece.link .. muted("   " .. (piece.ilvl or "")) or muted("Empty"), piece and piece.link
+				end
+				if not next(gear) then return list end   -- not recorded yet
+				for i, left in ipairs(GEAR_LEFT) do
+					local a, b, linkA = cell(left)
+					local c2, d, linkB = cell(GEAR_RIGHT[i])
+					if a ~= "" or c2 ~= "" then list[#list + 1] = { a, b, c2, d, pair = true, links = { linkA, linkB } } end
 				end
 				return list
 			end
@@ -219,13 +244,14 @@ view({
 	footer = function() return "Click a character to see the talent tree and import code." end,
 	rows = function()
 		local rows = {}
-		for i, c in ipairs(ns.Characters()) do
+		local only = ns.options.talentClass   -- this page alone can show one class
+		for _, c in ipairs(ns.Characters()) do
 			local build = c.build
-			rows[i] = {
+			if not only or c.class == only then rows[#rows + 1] = {
 				ns.Name(c), build and build.specName or c.spec or "", build and build.hero or "",
 				build and (build.name or "") or "|cff7f909bLog in to record|r", char = c, find = c.class, key = c.guid,
 				inside = build and { title = ns.Name(c) .. "  " .. build.specName, kind = "tree", draw = function(canvas) ns.DrawTree(canvas, c) end },
-			}
+			} end
 		end
 		return rows
 	end,
@@ -749,118 +775,6 @@ view({
 	end,
 })
 
----------------------------------------------------------------------------------------------
--- Transmog: looks this character could collect and hasn't
-
-local function slotName(category) return (C_TransmogCollection.GetCategoryInfo(category)) or "" end
-
-local function lookLink(entry)   -- worked out when it's needed, because a page can have thousands
-	return function()
-		local info = C_TransmogCollection.GetAppearanceSourceInfo(entry.id)   -- the link knows which version of the item
-		return info and info.itemLink or entry.item
-	end
-end
-
-local function lookRow(entry, category, third, fourth)
-	local shown, plain = ns.LookName(entry)
-	return { { shown, plain }, slotName(category), third, fourth, key = entry.id, link = lookLink(entry), icon = C_Item.GetItemIconByID(entry.item) }
-end
-
-local function reading(text)
-	return function()
-		if ns.looks.done then return text end
-		return ("Looking through your appearances... %d%%\n\nYou can keep playing. It waits while you're in combat."):format(ns.looks.progress * 100)
-	end
-end
-
-local function instanceLookRows()
-	local rows = {}
-	if not ns.ReadLooks() then return rows end
-	for _, place in ipairs(ns.LooksByInstance()) do
-		local names = {}
-		for i, boss in ipairs(place.bosses) do names[i] = boss.name end
-		rows[#rows + 1] = {
-			place.name, muted(place.raid and "Raid" or "Dungeon"), { BreakUpLargeNumbers(place.count), place.count }, "",
-			section = { place.tier or "Other", place.order or 99 }, key = place.name, find = table.concat(names, " "),
-			children = function()
-				local out = { { DO:format("Point the arrow at the entrance"), "", "", "", click = function() ns.GoToInstance(place.name) end } }
-				for _, boss in ipairs(place.bosses) do
-					out[#out + 1] = { boss.name, "", tostring(#boss.looks), "", key = boss.name, children = function()
-						local items = {}
-						for i, look in ipairs(boss.looks) do items[i] = lookRow(look.entry, look.category, "", table.concat(look.difficulties, ", ")) end
-						table.sort(items, function(a, b)
-							if a[1][2] ~= b[1][2] then return a[1][2] < b[1][2] end
-							return a.key < b.key
-						end)
-						return items
-					end }
-				end
-				return out
-			end,
-		}
-	end
-	return rows
-end
-
-local function otherLookRows()
-	local rows = {}
-	if not ns.ReadLooks() then return rows end
-	for _, look in ipairs(ns.LooksElsewhere()) do
-		local kind, also = look.entry.kind, {}
-		for other in pairs(look.kinds) do
-			if other ~= kind and _G["TRANSMOG_SOURCE_" .. other] then also[#also + 1] = _G["TRANSMOG_SOURCE_" .. other] end
-		end
-		table.sort(also)
-		local row = lookRow(look.entry, look.category, also[1] and "Also: " .. table.concat(also, ", ") or "")
-		row.section = { kind and _G["TRANSMOG_SOURCE_" .. kind] or "The game doesn't say", kind or 99 }
-		row.group = { slotName(look.category), look.category }
-		rows[#rows + 1] = row
-	end
-	return rows
-end
-
-local function setRows()
-	local rows = {}
-	if not ns.ReadLooks() then return rows end
-	for _, set in ipairs(ns.looks.sets) do
-		local left, total = #set.pieces, set.have + #set.pieces
-		rows[#rows + 1] = {
-			set.name .. (set.note and set.note ~= "" and muted("  " .. set.note) or ""), set.from or "", { ("%d / %d"):format(set.have, total), set.have }, { tostring(left), left },
-			section = set.have > 0 and { "Started", 1 } or { "Not started", 2 }, key = set.id,
-			children = function()
-				local out = {}
-				for i, source in ipairs(set.pieces) do
-					local where, entry = ns.LookSource(source)
-					out[i] = entry and { (ns.LookName(entry)), where, "", slotName(entry.category), link = lookLink(entry), icon = C_Item.GetItemIconByID(entry.item) } or { muted("Unknown piece"), "", "", "" }
-				end
-				if set.limited then detail(out, "Note", "Only available for a limited time") end
-				return out
-			end,
-		}
-	end
-	return rows
-end
-
-local function lookFooter()
-	if not ns.looks.done then return "" end
-	local class = GetClassInfo(C_TransmogCollection.GetClassFilter())
-	return ("For %s%s. Cmd-click or Ctrl-click an item to try it on."):format(class or "this character",
-		C_TransmogCollection.IsUsingDefaultFilters() and "" or ", with the filters set in the game's Appearances window")
-end
-
-view({
-	key = "transmog", title = "Transmog", hint = "Search by place, boss or set", icons = true, closed = "rest", footer = lookFooter,
-	columns = { { "Raid or dungeon", 360 }, { "", 130 }, { "Missing", 80, "RIGHT" }, { "Difficulty", 0 } }, sort = 1,
-	modes = {
-		{ "Raids and dungeons", empty = reading("You have every look that drops in a raid or dungeon.") },
-		{ "Sets", icons = true, closed = "rest", columns = { { "Set", 340 }, { "From", 260 }, { "Have", 80, "RIGHT" }, { "Missing", 0, "RIGHT" } }, sort = 4, rows = setRows,
-			footer = lookFooter, empty = reading("You have every set this character can collect.") },
-		{ "Other sources", icons = true, closed = true, columns = { { "Item", 400 }, { "Slot", 150 }, { "", 0 } }, sort = 1, rows = otherLookRows,
-			footer = lookFooter, empty = reading("Nothing is missing from other sources.") },
-	},
-	rows = instanceLookRows,
-})
-
 -- Rewards unlocked in a Great Vault row, such as "2/3". The children have the progress.
 local function vaultCell(weekly, kind)
 	local slots = weekly and weekly.vault[kind]
@@ -1025,9 +939,22 @@ view({
 				}
 			end
 		end
+		-- Two maps can share a name, such as a zone and a delve inside it. Say which is which.
+		local seen, zones = {}, {}
+		local function isZone(map) local info = C_Map.GetMapInfo(map) return not info or info.mapType == Enum.UIMapType.Zone end
+		for _, row in ipairs(rows) do
+			seen[row[1]] = (seen[row[1]] or 0) + 1
+			if isZone(row.key) then zones[row[1]] = (zones[row[1]] or 0) + 1 end
+		end
+		for _, row in ipairs(rows) do
+			local apart
+			if seen[row[1]] > 1 and not isZone(row.key) then apart = "cave, delve or dungeon"
+			elseif (zones[row[1]] or 0) > 1 then apart = "map " .. row.key end
+			if apart then row[1] = { row[1] .. muted("  " .. apart), row[1] } end
+		end
 		return rows
 	end,
-	footer = function() return "Click a zone to see its map" end,
+	footer = function() return "Click a zone to see it on the map" end,
 })
 
 view({

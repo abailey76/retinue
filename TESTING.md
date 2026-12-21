@@ -17,6 +17,35 @@ Retinue is for Retail only. It's safe to run alongside Altoholic, Pawn and RareS
 
 To see errors from any addon, type `/ret errors`. If Retinue won't open, type `/console scriptErrors 1` instead.
 
+## New in 0.5.1
+
+**Transmog page removed.** Check that the Transmog page is gone, and that item tooltips still say whether you've collected an appearance.
+
+**One class.** On **Talents**, open the menu beside the search box and choose a class. Are only those characters
+listed? Go to another page. Is everyone still there, with no classes in its menu? Come back. Is the class still chosen?
+
+**Gear in two columns.** Open **Gear**, then a character. Are the slots where they are on the character sheet?
+Do long item names fit? Point at each side of a row. Does each show its own item? Shift-click one. Does it link?
+
+**Warband bank by kind.** Open **Items**, then the warband bank. Is everything under a kind such as Tradeskill,
+with the sort beside it? Is an item kept in two tabs one row with the total?
+
+**One map.** Open **Gathering** and click a zone.
+
+1. Does the map open on that zone, with places in the zones around it too?
+2. Scroll over the map. Does it zoom around the pointer, and does the zone turn sharp when you're close?
+   Does the sharp picture line up with the blurry one around it?
+3. Drag the map. Does it move, and stop at the edges? Do **+** and **-** work?
+4. Click a place. Does the arrow point to it?
+5. Open a zone on another continent, and a delve if you have one. Do they open on the right map?
+
+**Gathering by zone.** Log in, then open **Gathering**.
+
+1. Is Atal'Aman listed only once, or not at all, with its places counted under Zul'Aman?
+2. Open Zul'Aman. Are the Atal'Aman places in the right spots? Open the world map on Atal'Aman. Do they show there too?
+3. Under **Fish caught**, is what you caught in Atal'Aman now under Zul'Aman?
+4. Gather something in Atal'Aman. Does it go under Zul'Aman?
+
 ## New in 0.5.0
 
 **Fishing.** Choose a key under **Options**, **Fishing key**. Turn off Better Fishing and any other fishing addon.
@@ -35,15 +64,6 @@ To see errors from any addon, type `/ret errors`. If Retinue won't open, type `/
 3. Fill your bags and loot something. Does the window come back?
 4. Hold the key that skips Auto Loot. Does the window work as usual?
 5. Gather a herb. Does it still show on the Gathering page?
-
-**Transmog.** Open the page and let it finish reading.
-
-1. How long does it take, and does the game stutter meanwhile?
-2. Pick a boss you know. Are the missing items and difficulties the same as in the game's Appearances window?
-3. Choose **Sets** at the top. Does the count for a set match the game's?
-4. Cmd-click or Ctrl-click an item. Does the right version show in the dressing room?
-5. Collect a missing look. Does it leave the list?
-6. Choose another class in the game's Appearances window, then come back. Does the list change?
 
 **The rest**
 
