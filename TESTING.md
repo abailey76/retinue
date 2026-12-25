@@ -13,9 +13,22 @@ only been tested in a simulated client, so expect rough edges. Your reports are 
    `Interface/AddOns/Retinue/Retinue.toc`.
 4. Start the game and check that Retinue is ticked under **AddOns** on the character screen.
 
-Retinue is for Retail only. It's safe to run alongside Altoholic, Pawn and RareScanner. They don't share any data.
+Retinue is for Retail only. It's safe to run alongside Altoholic, Pawn, RareScanner and GatherMate2. They don't share any data.
 
 To see errors from any addon, type `/ret errors`. If Retinue won't open, type `/console scriptErrors 1` instead.
+
+## New in 0.5.2
+
+**Characters and the warband bank.** Open **Characters**. Is there a heading for each realm, with yours first and
+open? Click Eitrigg and Shu'halo. Do they open to their characters? Open a character. Are the details two to a line, and do
+the labels fit? Open **Items**. Is the warband bank at the top, and your guild banks at the bottom?
+
+**Items two to a line.** Open **Items**, then a character's bags. Are there two items to a line, in name order?
+Do long names fit, or get cut off cleanly? Point at the right-hand item. Is its tooltip shown? Shift-click it. Does it
+link? Do the column headings still sort?
+
+**Gathering removed.** Turn GatherMate2 back on. Is the Gathering page gone from Retinue, with no Retinue icons on the
+world map? Does the fishing key still cast and reel in? Are there any errors in `/ret errors` after logging in?
 
 ## New in 0.5.1
 
@@ -30,22 +43,6 @@ Do long item names fit? Point at each side of a row. Does each show its own item
 **Warband bank by kind.** Open **Items**, then the warband bank. Is everything under a kind such as Tradeskill,
 with the sort beside it? Is an item kept in two tabs one row with the total?
 
-**One map.** Open **Gathering** and click a zone.
-
-1. Does the map open on that zone, with places in the zones around it too?
-2. Scroll over the map. Does it zoom around the pointer, and does the zone turn sharp when you're close?
-   Does the sharp picture line up with the blurry one around it?
-3. Drag the map. Does it move, and stop at the edges? Do **+** and **-** work?
-4. Click a place. Does the arrow point to it?
-5. Open a zone on another continent, and a delve if you have one. Do they open on the right map?
-
-**Gathering by zone.** Log in, then open **Gathering**.
-
-1. Is Atal'Aman listed only once, or not at all, with its places counted under Zul'Aman?
-2. Open Zul'Aman. Are the Atal'Aman places in the right spots? Open the world map on Atal'Aman. Do they show there too?
-3. Under **Fish caught**, is what you caught in Atal'Aman now under Zul'Aman?
-4. Gather something in Atal'Aman. Does it go under Zul'Aman?
-
 ## New in 0.5.0
 
 **Fishing.** Choose a key under **Options**, **Fishing key**. Turn off Better Fishing and any other fishing addon.
@@ -54,8 +51,7 @@ with the sort beside it? Is an item kept in two tabs one row with the total?
 2. Try a few casts in a row, at different angles. Does it ever miss the bobber?
 3. Is the splash louder and the music off? Wait 10 seconds after the last cast. Is your sound back as it was?
 4. Get attacked while fishing. Does the key stop, with no "blocked" message?
-5. Open **Gathering** and choose **Fish caught**. Is the count right? Is there a blue-edged icon on the map?
-6. Use the key near a player, pet or mailbox. Does it reel in, or pick them instead?
+5. Use the key near a player, pet or mailbox. Does it reel in, or pick them instead?
 
 **Faster auto loot.** Turn on Auto Loot in the game's settings, and turn off Speedy AutoLoot and any other addon that loots.
 
@@ -63,7 +59,6 @@ with the sort beside it? Is an item kept in two tabs one row with the total?
 2. Loot a large pile, such as after pulling a whole room. Is everything taken, with no disconnect?
 3. Fill your bags and loot something. Does the window come back?
 4. Hold the key that skips Auto Loot. Does the window work as usual?
-5. Gather a herb. Does it still show on the Gathering page?
 
 **The rest**
 
@@ -101,17 +96,6 @@ categories match the game's, in the same order?
 1. Open **Items**. Is there a heading for each character, with yours first and the banks last?
 2. Open one, then its bags and bank. Do the items and counts match?
 3. Search for something several characters have. Does each of them open to show it?
-
-**Gathering**
-
-1. Pick a herb and mine some ore. Is each listed under **Gathering**, with the right name?
-2. Open the world map. Is there an icon where you gathered? Zoom in and out: does it stay in place?
-3. Click the zone on the **Gathering** page. Does its map look right, with each icon in the same spot as on the
-   world map? Click an icon: does the arrow point there?
-4. Can you still click, zoom and drag the map normally, and click quests under an icon?
-5. Gather the same node again later. Does the count go up, instead of a second icon appearing?
-6. Open a treasure chest and skin something. Neither should be added.
-7. Open the map during combat. Are there any errors in `/ret errors`?
 
 **Reputation gained**
 

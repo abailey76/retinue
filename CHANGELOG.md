@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.5.2 (test build)
+
+- **Characters by realm.** The Characters page has a heading for each realm, with the one you're on first and open.
+  Click another, such as Eitrigg or Shu'halo, to see its characters.
+- **Shorter character details.** On the Characters page, what each character opens to is two to a line.
+- **Warband bank first.** On the Items page, the warband bank is at the top. Guild banks stay at the bottom.
+- **Items two to a line.** Listed by character, the Items page shows two items to a line, left to right in name
+  order, each with its count and type. Point at either for its tooltip. Listed by item, each still has its own line.
+- **Gathering is gone.** Use GatherMate2 for herbs, ore and other nodes: it shows places other players have
+  found, and puts them on the minimap. The Gathering page, its map, Retinue's icons on the world map and the
+  fishing log are removed, and what they recorded is cleared when you log in. The fishing key and louder splash
+  stay, under Options.
+
 ## 0.5.1 (test build)
 
 - **The Transmog page is gone.** Item tooltips still say whether you've collected an appearance.

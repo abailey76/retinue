@@ -42,7 +42,13 @@ local function characterDetails(char)
 		detail(list, "Group", char.group)
 		detail(list, "Imported from", char.from)
 		detail(list, "Options", "Right-click the character's name")
-		return list
+		-- Two to a line, to keep it short.
+		local lines = {}
+		for i = 1, #list, 2 do
+			local a, b = list[i], list[i + 1]
+			lines[#lines + 1] = { a[1], a[2], b and b[1] or "", b and b[2] or "", pair = true, links = { a.link, b and b.link } }
+		end
+		return lines
 	end
 end
 
@@ -80,22 +86,24 @@ end
 ---------------------------------------------------------------------------------------------
 
 view({
-	key = "characters", title = "Characters",
+	key = "characters", title = "Characters", closed = "rest",   -- by realm: yours open, the rest closed
 	columns = {
 		{ "Name", 170 }, { "Level", 70, "RIGHT" }, { "Item level", 90, "RIGHT" }, { "Spec", 140 }, { "Gold", 120, "RIGHT" },
 		{ "Rested", 90, "RIGHT" }, { "Last played", 0, "RIGHT" },
 	},
 	sort = 7, descending = true,
 	rows = function()
-		local rows = {}
+		local rows, here = {}, GetRealmName()
 		for i, c in ipairs(ns.Characters()) do
 			local rested = ns.Rested(c)
 			local online = c == ns.me
+			local realm = c.realm or "Unknown realm"
 			rows[i] = {
 				ns.Name(c), { tostring(c.level), c.level }, { (c.ilvl or 0) > 0 and ("%.0f"):format(c.ilvl) or "", c.ilvl or 0 },
 				c.spec or "", { ns.Gold(c.money), c.money or 0 }, { rested and ("%d%%"):format(rested * 100) or "", rested or -1 },
 				{ online and "Now" or muted(ns.Ago(c.seen)), online and math.huge or c.seen or 0 },
 				char = c, key = c.guid, children = characterDetails(c), find = table.concat({ c.guild or "", c.group or "", c.realm or "", c.zone or "" }, " "),
+				section = { realm, realm == here and 0 or 1 },   -- the realm you're on first, then the rest by name
 			}
 		end
 		return rows
@@ -118,8 +126,10 @@ view({
 local function itemsByOwner()
 	local rows, known = {}, {}
 	for position, owner in ipairs(ns.Owners()) do
-		-- Whoever you're playing comes first, then the rest by when they were last played.
-		local section = { ns.Name(owner), owner == ns.me and 0 or position }
+		-- The warband bank comes first, then whoever you're playing, then the rest by when they were
+		-- last played. Guild banks come last.
+		local order = owner == ns.db.banks.warband and -1 or owner == ns.me and 0 or position
+		local section = { ns.Name(owner), order }
 		local byKind = owner == ns.db.banks.warband
 		local held = {}
 		for _, container in ipairs(ns.Containers(owner)) do
@@ -186,7 +196,7 @@ local function itemsByItem()
 end
 
 view({
-	key = "items", title = "Items", hint = "Item, character or place", icons = true, closed = true,
+	key = "items", title = "Items", hint = "Item, character or place", icons = true, closed = true, twoUp = true,
 	columns = { { "Item", 420 }, { "Count", 110, "RIGHT" }, { "Type", 0 } }, sort = 1, rows = itemsByOwner,
 	modes = {
 		{ "By character" },
@@ -879,84 +889,6 @@ local function cycle(key, values, after)
 	end
 end
 
--- What everyone has caught, by zone.
-local function fishRows()
-	local zones, rows = {}, {}
-	for _, c in ipairs(ns.Characters()) do
-		for map, items in pairs(c.fish and c.fish.caught or {}) do
-			zones[map] = zones[map] or {}
-			for item, entry in pairs(items) do
-				local sum = zones[map][item] or { n = 0, last = 0, list = {} }
-				zones[map][item] = sum
-				sum.n, sum.last = sum.n + entry.n, math.max(sum.last, entry.last or 0)
-				sum.list[#sum.list + 1] = { owner = c, n = entry.n, last = entry.last or 0 }
-			end
-		end
-	end
-	for map, items in pairs(zones) do
-		for item, sum in pairs(items) do
-			table.sort(sum.list, function(a, b) return a.n > b.n end)
-			local shown, name = ns.ItemLabel(item)
-			rows[#rows + 1] = {
-				{ shown, name }, { BreakUpLargeNumbers(sum.n), sum.n }, { ns.Ago(sum.last), sum.last }, holders(sum.list),
-				section = { map ~= 0 and ns.MapName(map) or "Elsewhere", 1 }, key = map .. ":" .. item, link = item, icon = C_Item.GetItemIconByID(item),
-				children = ownerRows(sum.list, function(e) return BreakUpLargeNumbers(e.n), ns.Ago(e.last), "" end),
-			}
-		end
-	end
-	return rows
-end
-
-local function fishFooter()
-	local casts = 0
-	for _, c in ipairs(ns.Characters()) do casts = casts + (c.fish and c.fish.casts or 0) end
-	return casts > 0 and BreakUpLargeNumbers(casts) .. (casts == 1 and " cast so far" or " casts so far") or ""
-end
-
-view({
-	key = "nodes", title = "Gathering", hint = "Search by zone or node", columns = { { "Zone", 320 }, { "Herbs", 90, "RIGHT" }, { "Ore", 90, "RIGHT" }, { "Fishing", 90, "RIGHT" }, { "Last gathered", 0, "RIGHT" } }, sort = 1,
-	modes = {
-		{ "Places" },
-		{ "Fish caught", icons = true, columns = { { "Caught", 360 }, { "How many", 110, "RIGHT" }, { "Last", 150 }, { "Who", 0 } }, sort = 1, rows = function() return fishRows() end,
-			empty = "Nothing caught yet. Go fishing, and what you catch will be listed here.", footer = function() return fishFooter() end },
-	},
-	empty = "Nothing gathered yet. Pick a herb or mine some ore, and it will be listed here\nand shown on the world map.",
-	rows = function()
-		local rows = {}
-		for map, nodes in pairs(ns.db.nodes) do
-			local count, last, names = { herb = 0, ore = 0, fish = 0 }, 0, {}
-			for i, node in ipairs(nodes) do
-				count[node.kind] = count[node.kind] + 1
-				last = math.max(last, node.last)
-				names[i] = node.name
-			end
-			local zone = ns.MapName(map)
-			if nodes[1] then
-				rows[#rows + 1] = {
-					zone, { count.herb > 0 and tostring(count.herb) or "", count.herb }, { count.ore > 0 and tostring(count.ore) or "", count.ore }, { count.fish > 0 and tostring(count.fish) or "", count.fish }, { ns.Ago(last), last },
-					key = map, find = table.concat(names, " "),
-					inside = { title = zone, kind = "map", draw = function(canvas) ns.DrawNodeMap(canvas, map) end },
-				}
-			end
-		end
-		-- Two maps can share a name, such as a zone and a delve inside it. Say which is which.
-		local seen, zones = {}, {}
-		local function isZone(map) local info = C_Map.GetMapInfo(map) return not info or info.mapType == Enum.UIMapType.Zone end
-		for _, row in ipairs(rows) do
-			seen[row[1]] = (seen[row[1]] or 0) + 1
-			if isZone(row.key) then zones[row[1]] = (zones[row[1]] or 0) + 1 end
-		end
-		for _, row in ipairs(rows) do
-			local apart
-			if seen[row[1]] > 1 and not isZone(row.key) then apart = "cave, delve or dungeon"
-			elseif (zones[row[1]] or 0) > 1 then apart = "map " .. row.key end
-			if apart then row[1] = { row[1] .. muted("  " .. apart), row[1] } end
-		end
-		return rows
-	end,
-	footer = function() return "Click a zone to see it on the map" end,
-})
-
 view({
 	key = "errors", title = "Errors", columns = { { "Addon", 150 }, { "Error", 480 }, { "Times", 60, "RIGHT" }, { "First seen", 0 } },
 	empty = "No errors. That's good news.",
@@ -989,7 +921,6 @@ view({
 		local o = ns.options
 		local function onOff(key) return o[key] and "|cff52b788On|r" or "|cff7f909bOff|r" end
 		local REPAIR = { off = "|cff7f909bOff|r", own = "|cff52b788Own gold|r", guild = "|cff52b788Guild first|r" }
-		local NODES = { all = "|cff52b788Everything|r", fish = "|cff52b788Fishing|r", herb = "|cff52b788Herbs|r", ore = "|cff52b788Ore|r", off = "|cff7f909bOff|r" }
 		local POSITION = { game = "Game's choice", world = "|cff52b788Mouse, world|r", all = "|cff52b788Mouse, all|r" }
 		local groups = {
 			{ "Tooltips", {
@@ -1016,7 +947,6 @@ view({
 			} },
 			{ "Getting around", {
 				{ "Waypoints and arrow", onOff("waypoints"), muted("/way 45 63 adds one; right-click the arrow for more"), click = toggle("waypoints", function() ns.UpdateWaypoints() end) },
-				{ "Gathering on the map", NODES[o.mapNodes], muted("Shows places you've gathered on the world map"), click = cycle("mapNodes", { "all", "herb", "ore", "fish", "off" }) },
 			} },
 			{ "Retinue", {
 				{ "Login summary", onOff("loginAlerts"), muted("Lists expiring mail, vaults and cooldowns in chat"), click = toggle("loginAlerts") },

@@ -304,6 +304,7 @@ local api = {
 	GetSendMailItemLink = function(a) return world.link(world.sending[a][1]) end,
 
 	-- Merchants
+
 	["C_MerchantFrame.IsSellAllJunkEnabled"] = function() return true end, ["C_MerchantFrame.GetNumJunkItems"] = function() return world.junk or 0 end,
 	["C_MerchantFrame.SellAllJunkItems"] = function() W.calls[#W.calls + 1] = "sell" world.junk = 0 world.money = world.money + 500 end,
 	CanMerchantRepair = function() return not world.noRepair end, GetRepairAllCost = function() return world.damage or 0, (world.damage or 0) > 0 end,
@@ -460,7 +461,13 @@ local api = {
 	LootSlotHasItem = function(i) return world.loot[i] ~= nil and not world.loot[i].taken end,
 	LootSlot = function(i) world.asked = world.asked or {} table.insert(world.asked, i) if not world.loot[i].stuck then world.loot[i].taken = true end end,
 	ERR_INV_FULL = "Inventory is full.",
-	["C_Map.GetPlayerMapPosition"] = function() return world.spot end,
+	["C_Map.GetPlayerMapPosition"] = function(map)   -- on another map, where that is on it
+		local spot = world.spot
+		if not spot or not map or map == world.map or type(spot.x) ~= "number" then return spot end
+		local continent, w = worldPos(world.map, spot)
+		if continent ~= 0 then return nil end
+		return mapPos(map, w)
+	end,
 
 	-- Tooltip position
 	GameTooltip_SetDefaultAnchor = function(tip, parent) tip:SetOwner(parent, "ANCHOR_NONE") end,

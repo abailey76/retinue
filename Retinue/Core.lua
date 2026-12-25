@@ -8,7 +8,7 @@
 --
 -- Trees.lua draws the talent tree inside the window.
 --
--- Helpers.lua, Waypoints.lua, Nodes.lua and Units.lua stand apart: switchable conveniences that act on the game.
+-- Helpers.lua, Waypoints.lua and Units.lua stand apart: switchable conveniences that act on the game.
 -- Errors.lua does too. It keeps a log of errors from any addon.
 local ADDON, ns = ...
 
@@ -41,7 +41,6 @@ local DEFAULTS = {
 	knownItems = true,
 	tooltipPosition = "game",   -- "game", "world" or "all" (at the mouse)
 	waypoints = true,
-	mapNodes = "all",           -- "all", "herb", "ore", "fish" or "off"
 	unitTooltips = true,        -- class colours and details for players and creatures
 	arrowX = 0, arrowY = 200,   -- from the middle of the screen
 }
@@ -169,7 +168,7 @@ local function openDatabase()
 	local db = RetinueDB or {}
 	RetinueDB = db
 	db.version = 1
-	for _, key in ipairs({ "options", "chars", "banks", "items", "recipes", "catalog", "currencies", "factions", "waypoints", "nodes", "repDays", "trees", "sources", "shopping", "unlearned", "repFrom", "fishing" }) do
+	for _, key in ipairs({ "options", "chars", "banks", "items", "recipes", "catalog", "currencies", "factions", "waypoints", "repDays", "trees", "sources", "shopping", "unlearned", "repFrom", "fishing" }) do
 		db[key] = db[key] or {}
 	end
 	for key, value in pairs(DEFAULTS) do
@@ -183,6 +182,8 @@ local function openDatabase()
 		char.quests = nil   -- recorded up to 0.2.2
 	end
 	db.light, db.options.autoLight = nil, nil   -- brightness by place, in one test build
+	db.nodes, db.options.mapNodes = nil, nil    -- gathering, up to 0.5.1: GatherMate2 does it better
+	for _, char in pairs(db.chars) do char.fish = nil end   -- the fishing log went with it
 	if db.options.scope:match("^class:") then db.options.scope = "all" end   -- one test build put classes in the filter
 	ns.db, ns.options = db, db.options
 end

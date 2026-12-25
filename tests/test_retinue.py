@@ -746,43 +746,12 @@ GATHER = """world.items[700] = { name = 'Argentleaf', quality = 1, class = 7, su
     world.items[702] = { name = 'Odd Mote', quality = 1, class = 7, subclass = 10 }"""
 
 
-def gather(c, guid, loot, x=0.5, y=0.5, name="Wild Argentleaf"):
-    """Picks a node: the cast, then the loot window, which the game announces twice."""
-    c.do(f"{GATHER} world.spot = {{ x = {x}, y = {y} }} world.loot = {{ {', '.join('{ %r, %s }' % (guid, item) for item in loot)} }}")
-    c.w.Fire("UNIT_SPELLCAST_SENT", "player", name, "cast", 1)
-    c.w.Fire("LOOT_READY", True)
-    c.w.Fire("LOOT_OPENED", True, False)
-
-
-def nodes(c, map=1):
-    found = c.ns.db.nodes[map]
-    return [(n.name, n.kind, n.count) for n in found.values()] if found else []
-
-
 def test_lockouts_refresh_after_a_boss(client):
     client.do("world.locks[1].done = 4")
     client.w.Fire("ENCOUNTER_END", 1, "Boss", 1, 5, 1)
     client.w.Fire("BOSS_KILL", 1, "Boss")
     client.w.Advance(7)
     assert client.ns.me.locks[1].done == 4
-
-
-def test_gathered_nodes_are_remembered(client):
-    gather(client, "GameObject-0-1", [702, 700])
-    assert nodes(client) == [("Wild Argentleaf", "herb", 1)]
-    gather(client, "GameObject-0-2", [700], x=0.505)           # the same place, another day
-    gather(client, "GameObject-0-3", [701], name="Copper Vein")   # ore in the same place is its own node
-    gather(client, "GameObject-0-4", [700], x=0.8, name="")    # no name given: use the item's
-    assert nodes(client) == [("Wild Argentleaf", "herb", 2), ("Copper Vein", "ore", 1), ("Argentleaf", "herb", 1)]
-
-
-def test_a_zone_without_a_picture_still_shows_its_nodes(client):
-    gather(client, "GameObject-0-1", [700])
-    client.do("W.env.C_Map.GetMapArtLayers = function() end")
-    client.rows("nodes")
-    press(client, 1)
-    canvas = client.env.RetinueWindow.canvases.map
-    assert canvas.note.shown and canvas.top.children[1].shown
 
 
 def pile(c, size, stuck=0, auto=True):
@@ -909,10 +878,10 @@ def test_borrowed_settings_come_back_after_a_crash(client):
 def test_fishing_without_the_key_or_the_setting(client):
     c = client
     cast_line(c)                                # cast from the spellbook, with no key chosen
-    assert c.eval("next(world.overrides)") is None and c.world.cvars.SoftTargetInteract == "1" and c.ns.me.fish.casts == 1
+    assert c.eval("next(world.overrides)") is None and c.world.cvars.SoftTargetInteract == "1"
     c.w.Fire("UNIT_SPELLCAST_CHANNEL_START", "player", "cast", 12345)     # some other spell
     c.w.Fire("UNIT_SPELLCAST_CHANNEL_START", "party1", "cast", 131476)
-    assert c.ns.me.fish.casts == 1
+    assert c.eval("next(world.overrides)") is None
     reel_in(c)
     c.w.Advance(20)
     c.do(f"world.bindings = {{ ['{FISH}'] = 'F' }} world.locked = 'SoftTargetInteract' ns.options.fishSound = false")
@@ -920,30 +889,6 @@ def test_fishing_without_the_key_or_the_setting(client):
     assert "Enable Interact Key" in list(c.w.chat.values())[-1] and c.world.cvars.Sound_MusicVolume == "0.4"
     c.ns.ChooseFishingKey()
     assert c.world.settingsPage == 7
-
-
-def test_fishing_log(client):
-    c = client
-    assert c.rows("nodes", mode="Fish caught") == []
-    cast_line(c)
-    reel_in(c, (900, 2), (901, 1))
-    cast_line(c)
-    reel_in(c)                                  # it got away
-    cast_line(c)
-    reel_in(c, (900, 1))
-    assert [r[:2] + r[3:] for r in c.rows("nodes", mode="Fish caught")] == [["Lynxfish", "3", "Aldra"], ["Old Boot", "1", "Aldra"]]
-    assert headings(c) == ["Elwynn Forest"] and c.env.RetinueWindow.footer.text == "3 casts so far"
-    assert c.rows("nodes", mode="Places")[0][:4] == ["Elwynn Forest", "", "", "1"]
-    assert map_icons(c).startswith("Fishing spot 500")
-    c.ns.options.mapNodes = "herb"
-    assert map_icons(c) == ""
-    press(c, 1)
-    assert "Fishing|r 1" in c.env.RetinueWindow.canvases.map.info.text
-    d = Client()
-    d.world.guid = "Player-1-0999"
-    d.login()
-    d.ns.Import(c.ns.Export(), "Other")
-    assert len(d.rows("nodes", mode="Fish caught")) == 2
 
 
 def test_nothing_fishes_for_you():
@@ -955,172 +900,6 @@ def test_nothing_fishes_for_you():
         assert name not in code, name
 
 
-def test_other_loot_is_not_a_node(client):
-    gather(client, "Creature-0-1", [700])                # a herbalist's corpse
-    gather(client, "GameObject-0-1", [700, "'money'"])   # a chest
-    gather(client, "GameObject-0-2", [2589])             # a crate of cloth
-    client.do("world.fishing = true")
-    gather(client, "GameObject-0-3", [700])              # a herb on a hook counts as fishing
-    client.do("world.fishing = false")
-    client.do("W.env.C_Map.GetPlayerMapPosition = function() end")   # in a dungeon
-    gather(client, "GameObject-0-4", [700])
-    assert [n[1] for n in nodes(client)] == ["fish"]
-
-
-def map_icons(c):
-    c.do("local layer = world.canvas.children[1] layer.scripts.OnUpdate(layer, 0.1)")
-    return c.eval("""(function() local out = {} for _, i in ipairs(world.canvas.children[1].children) do
-        if i.shown then out[#out + 1] = i.node.name .. " " .. i.points.CENTER.x * i.scale .. " " .. i.points.CENTER.y * i.scale end end return table.concat(out, ", ") end)()""")
-
-
-def test_nodes_are_drawn_on_the_map(client):
-    gather(client, "GameObject-0-1", [700], x=0.25, y=0.5, name="Leaf")
-    gather(client, "GameObject-0-2", [701], x=0.75, y=0.1, name="Vein")
-    assert map_icons(client) == "Leaf 250 -300, Vein 750 -60"
-    client.do("world.canvas.scale = 2")   # zooming keeps them in place
-    assert map_icons(client) == "Leaf 250 -300, Vein 750 -60"
-    client.do("local i = world.canvas.children[1].children[1] i.scripts.OnEnter(i)")
-    client.ns.options.mapNodes = "ore"
-    assert map_icons(client) == "Vein 750 -60"
-    client.do("world.viewing = 2")
-    assert map_icons(client) == ""
-    client.do("world.viewing = nil ns.options.mapNodes = 'off'")
-    assert map_icons(client) == ""
-
-
-AREA = "table.insert(world.maps, { mapID = 5, name = 'Goldshire', mapType = 5, parentMapID = 1 }) world.areas = { [5] = { 1, 0.4, 0.4, 0.2 } }"
-
-
-def test_a_small_area_counts_as_its_zone(client):
-    """Places in an area with a map of its own, such as Atal'Aman in Zul'Aman, are kept under the zone."""
-    client.do(AREA + " world.map = 5")
-    gather(client, "GameObject-0-1", [700], x=0.5, y=0.25, name="Leaf")
-    client.do("world.map = 1")
-    gather(client, "GameObject-0-2", [701], x=0.9, y=0.9, name="Vein")
-    assert nodes(client, 5) == [] and nodes(client, 1) == [("Leaf", "herb", 1), ("Vein", "ore", 1)]
-    assert client.eval("ns.db.nodes[1][1].x"), client.eval("ns.db.nodes[1][1].y") == pytest.approx((0.5, 0.45))
-    assert [r[0] for r in client.rows("nodes")] == ["Elwynn Forest"]
-    client.do("world.viewing = 5")   # zoomed in on the area, its places still show, the rest don't
-    assert map_icons(client) == "Leaf 500 -150"
-    client.do("world.viewing = nil")
-    assert map_icons(client).startswith("Leaf 500 -270")
-
-
-def test_an_area_shown_as_a_zone_counts_too(client):
-    client.do(AREA.replace("mapType = 5", "mapType = 3") + " world.map = 5")
-    gather(client, "GameObject-0-1", [700], name="Leaf")
-    assert nodes(client, 5) == [] and nodes(client, 1) == [("Leaf", "herb", 1)]
-
-
-def test_places_kept_apart_before_are_moved_to_their_zone(client):
-    client.do(AREA)
-    gather(client, "GameObject-0-1", [700], x=0.5, y=0.45, name="Leaf")
-    cast_line(client)
-    reel_in(client, (900, 2))
-    # As 0.5.1 kept them: under the area's own map.
-    client.do("""ns.db.nodes[5] = { { x = 0.5, y = 0.25, kind = 'herb', name = 'Leaf', item = 700, count = 2, last = 50 },
-        { x = 0.9, y = 0.9, kind = 'ore', name = 'Vein', item = 701, count = 1, last = 60 } }
-        ns.me.fish.caught[5] = { [900] = { n = 3, last = 70 } }""")
-    d = Client(client.w.serialize(client.env["RetinueDB"]))
-    d.do(AREA)
-    d.login()
-    assert nodes(d, 5) == [] and sorted(nodes(d, 1)) == [("Fishing spot", "fish", 1), ("Leaf", "herb", 3), ("Vein", "ore", 1)]
-    assert [r[1] for r in d.rows("nodes", mode="Fish caught")] == ["5"]   # 2 caught in the zone, 3 in the area
-    assert d.problems() == ({}, {})
-
-
-def test_two_places_with_one_name_are_told_apart(client):
-    client.do("table.insert(world.maps, { mapID = 6, name = 'Elwynn Forest', mapType = 4 })")
-    gather(client, "GameObject-0-1", [700])
-    client.do("world.map = 6")
-    gather(client, "GameObject-0-2", [700])
-    assert sorted(r[0] for r in client.rows("nodes")) == ["Elwynn Forest", "Elwynn Forest  cave, delve or dungeon"]
-    # A delve inside the zone, on a map of its own that doesn't line up with the zone's, stays apart too.
-    client.do("table.insert(world.maps, { mapID = 7, name = 'Elwynn Forest', mapType = 4, parentMapID = 1 }) world.map = 7")
-    gather(client, "GameObject-0-3", [700])
-    assert len(nodes(client, 7)) == 1
-
-
-def placed(canvas):
-    """Where each shown place is in the map's view, rounded to a tenth of a pixel."""
-    out = []
-    for i in canvas.top.children.values():
-        if i.shown:
-            x = canvas.px + i.points.CENTER.x * i.scale * canvas.scale
-            y = canvas.py - i.points.CENTER.y * i.scale * canvas.scale
-            out.append((i.node.name, round(x, 1), round(y, 1)))
-    return out
-
-
-def test_one_map_that_zooms_and_moves(client):
-    gather(client, "GameObject-0-1", [700], x=0.25, name="Leaf")
-    client.do("world.map = 2")
-    gather(client, "GameObject-0-2", [701], x=0.5, y=0.5, name="Vein")     # in the zone below
-    client.ns.Open("nodes", "")
-    press(client, 1)                                                          # Elwynn Forest
-    canvas = client.env.RetinueWindow.canvases.map
-    assert [p[0] for p in placed(canvas)] == ["Leaf", "Vein"]               # both zones, on one map
-    fit = 516 / 668
-    def spot(x, y):   # the spot on the continent under a point in the view
-        return ((x - canvas.px) / canvas.scale / 1002, (y - canvas.py) / canvas.scale / 668)
-    before = spot(300, 200)
-    canvas.zoomAt(300, 200, 4)                                                # scrolling in keeps the spot under the pointer
-    assert spot(300, 200) == pytest.approx(before) and canvas.scale == pytest.approx(866 / 1002 * 1.25 ** 4)
-    assert canvas.overlay.shown and canvas.overlay.map == 1                   # zoomed in, the zone is sharp
-    assert [t.texture for t in canvas.overlay.art.children.values() if t.shown][:2] == [101, 102]
-    # Dragging moves it.
-    client.do("W.env.GetCursorPosition = function() return 100, 0 end W.env.IsMouseButtonDown = function() return true end")
-    client.do("local v = W.env.RetinueWindow.canvases.map.view v.scripts.OnMouseDown(v, 'LeftButton')")
-    px, py = canvas.px, canvas.py
-    client.do("W.env.GetCursorPosition = function() return 150, -20 end local v = W.env.RetinueWindow.canvases.map.view v.scripts.OnUpdate(v, 0.1)")
-    assert (canvas.px, canvas.py) == pytest.approx((px + 50, py + 20))
-    client.do("W.env.IsMouseButtonDown = function() return false end local v = W.env.RetinueWindow.canvases.map.view v.scripts.OnUpdate(v, 0.1)")
-    assert canvas.drag is None
-    # It can't be dragged off the screen, or zoomed out past the whole continent.
-    canvas.zoomAt(0, 0, -20)
-    assert canvas.scale == pytest.approx(fit) and not canvas.overlay.shown
-    assert (canvas.px, canvas.py) == pytest.approx(((866 - 1002 * fit) / 2, 0))
-    client.do("local b = W.env.RetinueWindow.canvases.map.zoomIn b.scripts.OnClick(b)")
-    assert canvas.scale == pytest.approx(fit * 1.25 ** 2)
-    assert client.problems() == ({}, {})
-
-
-def test_a_map_off_the_continent_opens_on_its_own(client):
-    client.do("world.map = 3")   # a Nagrand that isn't on the continent's map
-    gather(client, "GameObject-0-1", [700], name="Leaf")
-    client.ns.Open("nodes", "")
-    press(client, 1)
-    canvas = client.env.RetinueWindow.canvases.map
-    assert canvas.atlas == 3 and placed(canvas) == [("Leaf", 433.0, 258.0)]
-
-
-def test_gathering_page(client):
-    assert client.rows("nodes") == []
-    gather(client, "GameObject-0-1", [700], x=0.25, name="Leaf")
-    gather(client, "GameObject-0-2", [701], x=0.75, name="Vein")
-    assert client.rows("nodes") == [["Elwynn Forest", "1", "1", "", "Just now"]]
-    assert len(client.rows("nodes", search="vein")) == 1
-    client.ns.Open("nodes", "")
-    press(client, 1)
-    canvas = client.env.RetinueWindow.canvases.map
-    # One map for the whole continent, opened zoomed in so the zone fills it. Elwynn is its top half.
-    assert (canvas.view.width, canvas.view.height) == (866, 516) and canvas.atlas == 8
-    assert canvas.scale == pytest.approx(866 / 1002)
-    assert placed(canvas) == [("Leaf", 216.5, 144.3), ("Vein", 649.5, 144.3)]   # at the top: it stops at the edge
-    tiles = [t for t in canvas.art.children.values() if t.shown]
-    assert [t.texture for t in tiles] == [101, 102, 103, 104, 105, 106, 201, 202]
-    assert (tiles[7].points.TOPLEFT.x, tiles[7].width, tiles[7].height) == (356, 44, 128)   # the second half of an explored area
-    client.do("local i = W.env.RetinueWindow.canvases.map.top.children[2] i.scripts.OnEnter(i) i.scripts.OnMouseUp(i)")
-    assert look(client)[1] == "Vein"
-    gather(client, "GameObject-0-3", [700], x=0.1, name="Leaf")   # it keeps up while it's open
-    client.w.Advance(1)
-    assert sum(1 for i in canvas.top.children.values() if i.shown) == 3
-    client.do("local b = W.env.RetinueWindow.canvases.map.forget b.scripts.OnClick(b)")
-    client.do("local d = W.env.RetinueDialog d.box:SetText('forget') d.accept.scripts.OnClick()")
-    assert client.rows("nodes") == []
-    assert "Leaf" not in client.ns.Export()
-
-
 def lines(c):
     """What the open page shows, line by line: # for headings, indented by depth."""
     c.w.Advance(1)
@@ -1130,9 +909,14 @@ def lines(c):
         if line.heading:
             out.append("# " + strip.sub("", line.heading))
         else:
-            cells = [line.row[i] for i in range(1, len(line.row) + 1)]
-            cells = [x if isinstance(x, (str, int, float)) or x is None else x[1] for x in cells]
-            out.append("  " * line.depth + " | ".join(strip.sub("", str(x)) for x in cells if x not in (None, "")))
+            def text(row):
+                cells = [row[i] for i in range(1, len(row) + 1)]
+                cells = [x if isinstance(x, (str, int, float)) or x is None else x[1] for x in cells]
+                return " | ".join(strip.sub("", str(x)) for x in cells if x not in (None, ""))
+            shown = text(line.row)
+            if line.partner:   # two items to a line
+                shown += " || " + text(line.partner)
+            out.append("  " * line.depth + shown)
     return out
 
 
@@ -1578,7 +1362,7 @@ def test_every_view_draws(client):
             client.do("""local w = W.env.RetinueWindow
                 for _, b in ipairs(W.DrawList(w.list, 20)) do if b.row then b.scripts.OnEnter(b) b.scripts.OnClick(b, 'RightButton') end end""")
     nav = sum(1 for b in client.env.RetinueWindow.nav.values() if b.shown)
-    assert nav == 12
+    assert nav == 11
 
 
 def test_totals_and_tooltip_across_characters(client):
@@ -1630,6 +1414,14 @@ def test_filters_groups_hide_and_forget(client):
     assert [r[0] for r in d.rows("characters")] == ["Aldra"]
     d.do("ns.options.scope = 'all' db.chars['Player-1-0001'].hidden = true ns.Touch()")
     assert [r[0] for r in d.rows("characters")] == ["Borin"]
+
+
+def test_gathering_records_are_cleared(client):
+    client.do("ns.db.nodes = { [1] = { { x = 0.5, y = 0.5, kind = 'herb', name = 'Leaf', item = 700, count = 1, last = 1 } } } ns.db.options.mapNodes = 'all' ns.me.fish = { casts = 3, caught = {} }")
+    d = Client(client.logout())
+    d.login()
+    assert d.eval("ns.db.nodes == nil and ns.db.options.mapNodes == nil and ns.me.fish == nil")
+    assert d.problems() == ({}, {})
 
 
 def test_one_class_at_a_time_on_the_talents_page(client):
@@ -1713,7 +1505,7 @@ def test_items_open_under_each_character(client):
     press(d, 2)
     assert lines(d)[1:] == ["# Aldra  2", "# Bags  2", "# <Night Watch>  1"]   # worn gear is on the Gear page
     press(d, 3)
-    assert lines(d)[2:5] == ["# Bags  2", "  Hearthstone | 1 | x", "  Linen Cloth | 20 | x"]
+    assert lines(d)[2:4] == ["# Bags  2", "  Hearthstone | 1 | x || Linen Cloth | 20 | x"]   # two to a line
     press(d, 2)
     assert len(lines(d)) == 3
     # A search opens every place with a match, and leaves out the rest.
@@ -1742,7 +1534,56 @@ def test_an_item_in_two_places_is_listed_in_both(client):
     assert lines(client) == ["# Aldra  2", "# Bags  1", "  Linen Cloth | 20 | x", "# Bank  1", "  Linen Cloth | 5 | x"]
     client.ns.Open("items", "")
     client.do("local w = W.env.RetinueWindow w.expand.scripts.OnClick(w.expand)")
-    assert len(lines(client)) == 6
+    assert len(lines(client)) == 5   # the bag's two items share a line
+    assert client.problems() == ({}, {})
+
+
+def test_character_details_two_to_a_line(client):
+    client.rows("characters")
+    press(client, 2)   # under the realm's heading
+    assert lines(client)[2:4] == ["  Race | Human | Guild | Night Watch", "  Realm | Stormrage | Experience | 25%"]
+    assert lines(client)[-1] == "  Options | Right-click the character's name"   # an odd one out, alone
+
+
+def test_characters_by_realm(client):
+    d = alt(client, guid="Player-2-0002", name="Zed", realm="Eitrigg").login()
+    d = alt(d, guid="Player-2-0003", name="Cara", realm="Shu'halo").login()
+    d = alt(d, guid="Player-2-0004", name="Dorn", realm="Eitrigg").login()   # playing on Eitrigg
+    d.rows("characters")
+    # The realm you're on first and open, the rest closed, by name.
+    assert lines(d) == ["# Eitrigg  2", "Dorn | 85 | 258 | Fire | 1,234g | 30% | Now", "Zed | 85 | 258 | Fire | 1,234g | 30% | " + lines(d)[2].split(" | ")[-1],
+                        "# Shu'halo  1", "# Stormrage  1"]
+    press(d, 4)   # Shu'halo
+    assert lines(d)[3:5] == ["# Shu'halo  1", lines(d)[4]] and lines(d)[4].startswith("Cara | ")
+    assert d.problems() == ({}, {})
+
+
+def test_the_warband_bank_comes_first_and_guild_banks_last(client):
+    client.do("ns.db.banks.warband = { name = 'Warband bank', store = { bank = { items = { [2589] = 3 } } } } ns.Touch()")
+    client.w.Visit("GuildBanker")
+    d = alt(client).login()
+    d.rows("items")
+    assert lines(d) == ["# Warband bank  1", "# Borin  2", "# Aldra  2", "# <Night Watch>  1"]
+
+
+def test_items_two_to_a_line(client):
+    client.do("world.bags[0][3] = { 10050, 1 } W.Fire('BAG_UPDATE_DELAYED') W.Advance(1)")
+    client.rows("items", search="aldra bags")
+    # Sorted by name, left to right, with an odd one out alone on the last line.
+    assert lines(client)[2:] == ["  Hearthstone | 1 | x || Linen Cloth | 20 | x", "  Mageweave Bag | 1 | x"]
+    # Each half shows its own item, and the headings sit over the left half.
+    client.do("""W.tip = nil
+        W.env.GameTooltip.SetHyperlink = function(_, link) W.tip = link end
+        W.env.GameTooltip.SetItemByID = function(_, id) W.tip = id end
+        for _, b in ipairs(W.DrawList(W.env.RetinueWindow.list, 30)) do
+            if b.line and b.line.partner then b.halves[2].scripts.OnEnter(b.halves[2]) end
+        end""")
+    tip = client.eval("W.tip")
+    assert tip == 2589 or "Linen Cloth" in str(tip)
+    assert client.eval("W.env.RetinueWindow.headers[2].width") == 60
+    # Listed by item, each item still has its own line.
+    client.rows("items", search="aldra", mode="By item")
+    assert not any(line.partner for line in client.env.RetinueWindow.list.data.values())
     assert client.problems() == ({}, {})
 
 
@@ -1797,7 +1638,7 @@ def test_long_lists_of_owners_stay_short(client):
 def test_forgetting_needs_confirmation(client):
     d = alt(client).login()
     d.rows("characters", search="aldra")
-    script = """W.Advance(1) local w = W.env.RetinueWindow local b = W.DrawList(w.list, 5)[1] b.scripts.OnClick(b, 'RightButton')
+    script = """W.Advance(1) local w = W.env.RetinueWindow local b = W.DrawList(w.list, 5)[2] b.scripts.OnClick(b, 'RightButton')
         for _, m in ipairs(W.menu) do if m.text:find('Forget') then m.run() end end
         local dialog = W.env.RetinueDialog dialog.box:SetText('%s') dialog.accept.scripts.OnClick(dialog.accept)"""
     d.do(script % "no")

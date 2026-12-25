@@ -1,4 +1,4 @@
--- Fishing: one key that casts and then reels in, a splash you can hear, and a log of what you caught.
+-- Fishing: one key that casts and then reels in, and a splash you can hear.
 --
 -- It never fishes for you. Every cast and every catch is a press of your key: the first casts
 -- Fishing, and while the line is out the same key is the game's own Interact key. Nothing here watches
@@ -83,8 +83,6 @@ end
 ns.On("UNIT_SPELLCAST_CHANNEL_START", guard(function(unit, _, spell)
 	if not isFishing(unit, spell) or not ns.me or InCombatLockdown() then return end
 	out, casts = true, casts + 1
-	ns.me.fish = ns.me.fish or { casts = 0, caught = {} }
-	ns.me.fish.casts = ns.me.fish.casts + 1
 	if ns.options.fishSound then borrow(SOUND) end
 	local key, other = GetBindingKey(BINDING)
 	if not key or not button then return end
@@ -127,34 +125,3 @@ function ns.ChooseFishingKey()
 	Settings.OpenToCategory(Settings.KEYBINDINGS_CATEGORY_ID)
 	ns.Print("Under AddOns, find \"" .. BINDING_NAME_RETINUE_FISH .. "\" and choose a key.")
 end
-
----------------------------------------------------------------------------------------------
--- The log
-
-local logged = false   -- the game announces the same catch twice
-local function record()
-	if logged or not ns.me or not IsFishingLoot() then return end
-	local map, now, last = ns.PlayerZone() or 0, GetServerTime(), nil
-	local fish = ns.me.fish or { casts = 0, caught = {} }
-	for slot = 1, GetNumLootItems() do
-		local link = GetLootSlotType(slot) == Enum.LootSlotType.Item and GetLootSlotLink(slot)
-		local item = link and not ns.IsSecret(link) and C_Item.GetItemInfoInstant(link)
-		if item then
-			local _, _, count = GetLootSlotInfo(slot)
-			if ns.IsSecret(count) then count = 1 end
-			local here = fish.caught[map] or {}
-			fish.caught[map] = here
-			local entry = here[item] or { n = 0 }
-			here[item] = entry
-			entry.n, entry.last = entry.n + (count or 1), now
-			last = item
-		end
-	end
-	if not last then return end
-	logged, ns.me.fish = true, fish
-	ns.AddNode("fish", "Fishing spot", last)
-	ns.Touch()
-end
-ns.On("LOOT_READY", guard(record))
-ns.On("LOOT_OPENED", guard(record))
-ns.On("LOOT_CLOSED", function() logged = false end)

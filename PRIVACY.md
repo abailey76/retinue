@@ -11,7 +11,7 @@ Retinue sends nothing to anyone.
 - **What it records.** For each character you log in to: name, realm, guild, class, level, gold, time
   played, location, items, gear, transferable currencies, reputations, professions, talent builds, lockouts, weekly
   progress, auctions, and mail (sender, subject, attachments and expiry, not the message text).
-  `Retinue/Share.lua` lists every field. Waypoints you add, places you gather, what
+  `Retinue/Share.lua` lists every field. Waypoints you add, what
   raised each reputation and your shopping list are kept in the same file.
 
 ## What it does on your behalf
@@ -29,7 +29,7 @@ Nothing about other players is saved: it's forgotten when you log out or reload.
 
 Export turns your characters into text for you to copy. It includes nearly everything above, so give
 it only to people you trust. Characters you've hidden, characters you imported, guild banks, the
-Warband bank, your waypoints, gathering places, shopping list and your group names are left out.
+Warband bank, your waypoints, shopping list and your group names are left out.
 
 Imported text is treated as untrusted: only known fields of the expected type are kept, formatting
 codes are removed, and it can never replace a character you've logged in to yourself.

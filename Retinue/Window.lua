@@ -50,6 +50,7 @@ local function active()
 		columns = m.columns or v.columns, rows = m.rows or v.rows, footer = m.footer or v.footer, empty = m.empty or v.empty,
 		icons = m.icons or (v.icons and not m.rows), closed = m.closed or (not m.rows and v.closed),
 		sort = m.sort or v.sort, descending = v.descending, id = current .. ":" .. (mode[current] or 1),
+		twoUp = m.twoUp or (v.twoUp and not m.rows),   -- two items to a line
 	}
 end
 
@@ -136,6 +137,7 @@ function ns.VisibleLines()
 		if row.group then tally(row.section[1] .. "#" .. row.group[1]) end
 	end
 	local group, groupOpen = nil, true
+	local waiting   -- on a page of two columns, the line still waiting for its right-hand item
 
 	local function add(row, depth, path, striped)
 		local key = row.children and path .. "/" .. tostring(row.key)
@@ -154,16 +156,26 @@ function ns.VisibleLines()
 			-- A search looks inside closed sections, so it opens them.
 			headingOpen = searching or isOpen(state, key, not page.closed or (page.closed == "rest" and headings == 1))
 			lines[#lines + 1] = { heading = ("%s  |cff7f909b%d|r"):format(heading, size[heading]), page = page, depth = 0, key = key, open = headingOpen }
+			waiting = nil
 		end
 		if headingOpen and row.group and row.group[1] ~= group then
 			group = row.group[1]
 			local name = heading .. "#" .. group
 			groupOpen = searching or isOpen(state, "#" .. name, not page.closed)
 			lines[#lines + 1] = { heading = ("%s  |cff7f909b%d|r"):format(group, size[name]), page = page, depth = 1, key = "#" .. name, open = groupOpen }
+			waiting = nil
 		end
 		if headingOpen and groupOpen then
-			count = count + 1
-			add(row, row.group and 1 or 0, "", count % 2 == 0)
+			if page.twoUp and not row.children and waiting then   -- two items to a line, left to right
+				waiting.partner, waiting = row, nil
+			else
+				count = count + 1
+				add(row, row.group and 1 or 0, "", count % 2 == 0)
+				if page.twoUp and not row.children then
+					waiting = lines[#lines]
+					waiting.twin = true
+				end
+			end
 		end
 	end
 	return lines, page, sort, #rows
@@ -182,15 +194,40 @@ local function layoutColumns(columns)
 end
 
 local ARROW, ICON, STEP, LABEL = 18, 24, 20, 190   -- widths: arrow, icon, each level of depth, detail label
-local PAIR_LABEL = 80                              -- each label in a row of two
+local PAIR_LABEL = 100                             -- each label in a row of two
+local TWIN_COUNT, TWIN_KIND = 60, 110             -- in two columns of items: the count and the type
+
 
 local function indentOf(page, depth)
 	return 10 + (page.expandable and ARROW or 0) + (page.icons and ICON or 0) + depth * STEP
 end
 
-local function placeCells(parent, cells, page, depth, isDetail, isPair)
+-- Where each half of a two-column line starts, and how wide the name is in each.
+local function twinGeometry(page, depth)
+	local indent = indentOf(page, depth)
+	local half = (WIDTH - SIDEBAR - PAD * 2 - 24 - indent) / 2
+	return indent, half, half - TWIN_COUNT - TWIN_KIND - 10
+end
+
+local function placeCells(parent, cells, page, depth, isDetail, isPair, isTwin)
 	local indent = indentOf(page, depth)
 	for _, cell in ipairs(cells) do cell:ClearAllPoints() end
+	if isTwin then   -- two items side by side: name, count and type in each half
+		local _, half, nameWidth = twinGeometry(page, depth)
+		for side = 0, 1 do
+			local name, count, kind, left = cells[side * 3 + 1], cells[side * 3 + 2], cells[side * 3 + 3], indent + side * half
+			name:SetPoint("LEFT", parent, "LEFT", left, 0)
+			name:SetWidth(nameWidth)
+			name:SetJustifyH("LEFT")
+			count:SetPoint("LEFT", parent, "LEFT", left + nameWidth + 10, 0)
+			count:SetWidth(TWIN_COUNT - 10)
+			count:SetJustifyH("RIGHT")
+			kind:SetPoint("LEFT", parent, "LEFT", left + nameWidth + TWIN_COUNT + 10, 0)
+			kind:SetWidth(TWIN_KIND - 10)
+			kind:SetJustifyH("LEFT")
+		end
+		return
+	end
 	if isPair then   -- two labels and values side by side, such as two pieces of gear
 		local half = (WIDTH - SIDEBAR - PAD * 2 - 24 - indent) / 2
 		for side = 0, 1 do
@@ -332,24 +369,40 @@ local function drawRow(button, data)
 		button.icon:SetTexture(row.icon)
 		button.icon:SetPoint("LEFT", 10 + (page.expandable and ARROW or 0) + depth * STEP, 0)
 	end
+	local twin, partner = data.twin, data.partner
+	if twin and not button.icon2 then
+		button.icon2 = button:CreateTexture(nil, "ARTWORK")
+		button.icon2:SetSize(18, 18)
+		button.icon2:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	end
+	if button.icon2 then
+		button.icon2:SetShown(twin and partner and partner.icon ~= nil or false)
+		if twin and partner and partner.icon then
+			local indent, half = twinGeometry(page, depth)
+			button.icon2:SetTexture(partner.icon)
+			button.icon2:ClearAllPoints()
+			button.icon2:SetPoint("LEFT", indent + half - ICON, 0)
+		end
+	end
 
-	local count = row.detail and 2 or row.pair and 4 or #page.columns
-	for i = #button.cells + 1, math.max(row.pair and 4 or 2, #page.columns) do
+	local count = twin and 6 or row.detail and 2 or row.pair and 4 or #page.columns
+	for i = #button.cells + 1, math.max(twin and 6 or row.pair and 4 or 2, #page.columns) do
 		button.cells[i] = label(button)
 		button.layout = nil
 	end
 	for i, cell in ipairs(button.cells) do
 		local value = row[i]
+		if twin then value = i <= 3 and row[i] or partner and partner[i - 3] end
 		cell:SetShown(i <= count)
 		cell:SetText(type(value) == "table" and value[1] or value or "")
 	end
-	local layout = ("%s %d %s %s %s"):format(page.id, depth, tostring(row.detail), tostring(page.expandable), tostring(row.pair))
+	local layout = ("%s %d %s %s %s %s"):format(page.id, depth, tostring(row.detail), tostring(page.expandable), tostring(row.pair), tostring(twin))
 	if button.layout ~= layout then
 		button.layout = layout
-		placeCells(button, button.cells, page, depth, row.detail, row.pair)
+		placeCells(button, button.cells, page, depth, row.detail, row.pair, twin)
 	end
 	-- In a row of two, each half shows its own item when pointed at and links it when shift-clicked.
-	if row.pair and not button.halves then
+	if (row.pair or twin) and not button.halves then
 		button.halves = {}
 		for side = 1, 2 do
 			local half = CreateFrame("Frame", nil, button)
@@ -358,24 +411,33 @@ local function drawRow(button, data)
 			half:SetScript("OnEnter", function(self)
 				if not self.link then return end
 				GameTooltip:SetOwner(self, "ANCHOR_CURSOR_RIGHT", 16, 0)
-				GameTooltip:SetHyperlink(self.link)
+				if type(self.link) == "number" then GameTooltip:SetItemByID(self.link) else GameTooltip:SetHyperlink(self.link) end
 				GameTooltip:Show()
 			end)
 			half:SetScript("OnLeave", function() GameTooltip:Hide() end)
 			half:SetScript("OnMouseUp", function(self)
-				if self.link and IsModifiedClick() then HandleModifiedItemClick(self.link) end
+				if not self.link or not IsModifiedClick() then return end
+				local link = type(self.link) == "number" and select(2, C_Item.GetItemInfo(self.link)) or self.link
+				if type(link) == "string" then HandleModifiedItemClick(link) end
 			end)
 			button.halves[side] = half
 		end
 	end
 	for side, half in ipairs(button.halves or {}) do
-		half:SetShown(row.pair == true)
-		if row.pair then
+		local shown = row.pair == true or (twin and (side == 1 or partner ~= nil)) or false
+		half:SetShown(shown)
+		if shown then
 			local indent = indentOf(page, depth)
 			local width = (WIDTH - SIDEBAR - PAD * 2 - 24 - indent) / 2
-			half.link = row.links and row.links[side]
+			local back = twin and ICON + 4 or 4   -- in two columns, over the icon too
+			if twin then
+				local item = side == 1 and row or partner
+				half.link = linkOf(item)
+			else
+				half.link = row.links and row.links[side]
+			end
 			half:ClearAllPoints()
-			half:SetPoint("LEFT", button, "LEFT", indent + (side - 1) * width - 4, 0)
+			half:SetPoint("LEFT", button, "LEFT", indent + (side - 1) * width - back, 0)
 			half:SetSize(width, ROW)
 		end
 	end
@@ -439,6 +501,10 @@ function redraw()
 		end)
 	end
 	local x, widths = 0, layoutColumns(page.columns)
+	if page.twoUp and #page.columns == 3 then   -- the headings line up with the left-hand column
+		local indent, _, nameWidth = twinGeometry(page, 1)
+		widths = { indent + nameWidth + 10, TWIN_COUNT, TWIN_KIND }
+	end
 	for i, header in ipairs(window.headers) do
 		local column = page.columns[i]
 		header:SetShown(column ~= nil)

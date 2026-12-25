@@ -2,7 +2,7 @@
 ## Title: Retinue
 ## Notes: Every character you play, in one window: items, gold, gear, professions, mail, lockouts and more.
 ## Author: Retinue contributors
-## Version: 0.5.1
+## Version: 0.5.2
 ## IconTexture: Interface\Icons\INV_Misc_GroupLooking
 ## AddonCompartmentFunc: Retinue_OnCompartmentClick
 ## SavedVariables: RetinueDB, RetinueErrors
@@ -21,7 +21,6 @@ Tooltip.lua
 Helpers.lua
 Guide.lua
 Waypoints.lua
-Nodes.lua
 Fishing.lua
 Loot.lua
 Units.lua
