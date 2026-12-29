@@ -51,6 +51,7 @@ local function active()
 		icons = m.icons or (v.icons and not m.rows), closed = m.closed or (not m.rows and v.closed),
 		sort = m.sort or v.sort, descending = v.descending, id = current .. ":" .. (mode[current] or 1),
 		twoUp = m.twoUp or (v.twoUp and not m.rows),   -- two items to a line
+		indentRows = v.indentRows,   -- rows a step further in than the headings above them
 	}
 end
 
@@ -161,7 +162,7 @@ function ns.VisibleLines()
 		if headingOpen and row.group and row.group[1] ~= group then
 			group = row.group[1]
 			local name = heading .. "#" .. group
-			groupOpen = searching or isOpen(state, "#" .. name, not page.closed)
+			groupOpen = searching or isOpen(state, "#" .. name, not page.closed or page.closed == "rest")   -- open once its section is
 			lines[#lines + 1] = { heading = ("%s  |cff7f909b%d|r"):format(group, size[name]), page = page, depth = 1, key = "#" .. name, open = groupOpen }
 			waiting = nil
 		end
@@ -170,7 +171,7 @@ function ns.VisibleLines()
 				waiting.partner, waiting = row, nil
 			else
 				count = count + 1
-				add(row, row.group and 1 or 0, "", count % 2 == 0)
+				add(row, (row.group and 1 or 0) + (page.indentRows or 0), "", count % 2 == 0)
 				if page.twoUp and not row.children then
 					waiting = lines[#lines]
 					waiting.twin = true

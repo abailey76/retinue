@@ -87,13 +87,14 @@ end
 
 view({
 	key = "characters", title = "Characters", closed = "rest",   -- by realm: yours open, the rest closed
+	indentRows = 1,   -- characters a step in from the Horde and Alliance headings, to stand out
 	columns = {
-		{ "Name", 170 }, { "Level", 70, "RIGHT" }, { "Item level", 90, "RIGHT" }, { "Spec", 140 }, { "Gold", 120, "RIGHT" },
+		{ "Name", 190 }, { "Level", 70, "RIGHT" }, { "Item level", 90, "RIGHT" }, { "Spec", 120 }, { "Gold", 120, "RIGHT" },
 		{ "Rested", 90, "RIGHT" }, { "Last played", 0, "RIGHT" },
 	},
 	sort = 7, descending = true,
 	rows = function()
-		local rows, here = {}, GetRealmName()
+		local rows, here, side = {}, GetRealmName(), UnitFactionGroup("player")
 		for i, c in ipairs(ns.Characters()) do
 			local rested = ns.Rested(c)
 			local online = c == ns.me
@@ -104,6 +105,7 @@ view({
 				{ online and "Now" or muted(ns.Ago(c.seen)), online and math.huge or c.seen or 0 },
 				char = c, key = c.guid, children = characterDetails(c), find = table.concat({ c.guild or "", c.group or "", c.realm or "", c.zone or "" }, " "),
 				section = { realm, realm == here and 0 or 1 },   -- the realm you're on first, then the rest by name
+				group = { c.faction or "Other", c.faction == side and 0 or c.faction and 1 or 2 },   -- then by side, yours first
 			}
 		end
 		return rows

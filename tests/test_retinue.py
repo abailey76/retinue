@@ -1540,21 +1540,25 @@ def test_an_item_in_two_places_is_listed_in_both(client):
 
 def test_character_details_two_to_a_line(client):
     client.rows("characters")
-    press(client, 2)   # under the realm's heading
-    assert lines(client)[2:4] == ["  Race | Human | Guild | Night Watch", "  Realm | Stormrage | Experience | 25%"]
-    assert lines(client)[-1] == "  Options | Right-click the character's name"   # an odd one out, alone
+    press(client, 3)   # under the realm's and the side's headings
+    assert [l.strip() for l in lines(client)[3:5]] == ["Race | Human | Guild | Night Watch", "Realm | Stormrage | Experience | 25%"]
+    assert lines(client)[-1].strip() == "Options | Right-click the character's name"   # an odd one out, alone
 
 
 def test_characters_by_realm(client):
     d = alt(client, guid="Player-2-0002", name="Zed", realm="Eitrigg").login()
     d = alt(d, guid="Player-2-0003", name="Cara", realm="Shu'halo").login()
     d = alt(d, guid="Player-2-0004", name="Dorn", realm="Eitrigg").login()   # playing on Eitrigg
+    d.do("db.chars['Player-2-0002'].faction = 'Horde'")   # Zed is on the other side
     d.rows("characters")
-    # The realm you're on first and open, the rest closed, by name.
-    assert lines(d) == ["# Eitrigg  2", "Dorn | 85 | 258 | Fire | 1,234g | 30% | Now", "Zed | 85 | 258 | Fire | 1,234g | 30% | " + lines(d)[2].split(" | ")[-1],
-                        "# Shu'halo  1", "# Stormrage  1"]
-    press(d, 4)   # Shu'halo
-    assert lines(d)[3:5] == ["# Shu'halo  1", lines(d)[4]] and lines(d)[4].startswith("Cara | ")
+    # The realm you're on first and open, the rest closed, by name. Inside, your side first.
+    shown = lines(d)
+    assert [l.split(" | ")[0] for l in shown] == ["# Eitrigg  2", "# Alliance  1", "    Dorn", "# Horde  1", "    Zed", "# Shu'halo  1", "# Stormrage  1"]
+    # Realms at the edge, Horde and Alliance a step in, characters a step further.
+    depths = [line.depth for line in d.env.RetinueWindow.list.data.values()]
+    assert depths == [0, 1, 2, 1, 2, 0, 0]
+    press(d, 6)   # Shu'halo
+    assert [l.split(" | ")[0] for l in lines(d)[5:8]] == ["# Shu'halo  1", "# Alliance  1", "    Cara"]
     assert d.problems() == ({}, {})
 
 
@@ -1638,7 +1642,7 @@ def test_long_lists_of_owners_stay_short(client):
 def test_forgetting_needs_confirmation(client):
     d = alt(client).login()
     d.rows("characters", search="aldra")
-    script = """W.Advance(1) local w = W.env.RetinueWindow local b = W.DrawList(w.list, 5)[2] b.scripts.OnClick(b, 'RightButton')
+    script = """W.Advance(1) local w = W.env.RetinueWindow local b = W.DrawList(w.list, 5)[3] b.scripts.OnClick(b, 'RightButton')
         for _, m in ipairs(W.menu) do if m.text:find('Forget') then m.run() end end
         local dialog = W.env.RetinueDialog dialog.box:SetText('%s') dialog.accept.scripts.OnClick(dialog.accept)"""
     d.do(script % "no")

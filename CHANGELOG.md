@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.3 (test build)
+
+- **Horde and Alliance.** On the Characters page, each realm is split into Horde and Alliance, with the side you're
+  playing first. Characters sit a step further in than the headings, so they stand out.
+
 ## 0.5.2 (test build)
 
 - **Characters by realm.** The Characters page has a heading for each realm, with the one you're on first and open.

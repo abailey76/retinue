@@ -18,7 +18,8 @@ for how to install it and what to check.
 - **Lists that open.** Every page shows one line for each thing. Click a line or a heading to see more,
   or use **Expand all**.
 - **Characters.** Level, item level, spec, gold, rested XP and when you last played each one, with totals,
-  under a heading for each realm. The realm you're on is open; click another to see its characters.
+  under a heading for each realm, split into Horde and Alliance. The realm you're on is open; click
+  another to see its characters.
   Opens to time played, bag space, location and more, two to a line. Rested XP is estimated for characters who are
   logged out.
 - **Items.** Search everything in your bags, banks, mail, auctions, the Warband bank and guild banks. Each

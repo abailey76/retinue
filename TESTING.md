@@ -17,6 +17,12 @@ Retinue is for Retail only. It's safe to run alongside Altoholic, Pawn, RareScan
 
 To see errors from any addon, type `/ret errors`. If Retinue won't open, type `/console scriptErrors 1` instead.
 
+## New in 0.5.3
+
+**Horde and Alliance.** Open **Characters**. Is each realm split into Horde and Alliance, with your side first? Open
+Eitrigg and Shu'halo. Are both sides open inside them? Do the characters sit clearly further in than the realms
+and sides, with their names still fitting?
+
 ## New in 0.5.2
 
 **Characters and the warband bank.** Open **Characters**. Is there a heading for each realm, with yours first and
